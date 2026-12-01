@@ -5,6 +5,8 @@
 
 AxiomChess is a hybrid UCI chess engine written in **C++20** and **CUDA**, built around **Leela Chess Zero (LC0)** neural network architectures and MCTS search, enhanced with selective tactical search modules to eliminate short- and medium-horizon tactical blindness while preserving deep neural strategic understanding.
 
+![AxiomChess Search Architecture](assets/axiomchess_search_architecture.svg)
+
 ---
 
 ## What Makes AxiomChess Unique (vs. LC0)

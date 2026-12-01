@@ -1,0 +1,265 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">
+  <defs>
+    <!-- Background Gradients -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070a12"/>
+      <stop offset="50%" stop-color="#0d1322"/>
+      <stop offset="100%" stop-color="#080c16"/>
+    </linearGradient>
+
+    <radialGradient id="glowCyan" cx="20%" cy="45%" r="35%">
+      <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#06b6d4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowAmber" cx="50%" cy="45%" r="35%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowViolet" cx="80%" cy="45%" r="35%">
+      <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Card Gradients -->
+    <linearGradient id="cardBg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#131c31" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#0c1220" stop-opacity="0.96"/>
+    </linearGradient>
+
+    <linearGradient id="cyanLine" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#06b6d4"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="amberLine" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+    <linearGradient id="violetLine" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#8b5cf6"/>
+      <stop offset="100%" stop-color="#c084fc"/>
+    </linearGradient>
+
+    <!-- Subtle Dot Grid Pattern -->
+    <pattern id="dotGrid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#334155" opacity="0.35"/>
+    </pattern>
+
+    <!-- Drop Shadow -->
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#000000" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1600" height="900" fill="url(#bgGrad)"/>
+  <rect width="1600" height="900" fill="url(#dotGrid)"/>
+  <rect width="1600" height="900" fill="url(#glowCyan)"/>
+  <rect width="1600" height="900" fill="url(#glowAmber)"/>
+  <rect width="1600" height="900" fill="url(#glowViolet)"/>
+
+  <!-- Header -->
+  <g transform="translate(80, 56)">
+    <!-- Badge -->
+    <rect x="0" y="0" width="210" height="28" rx="14" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+    <circle cx="18" cy="14" r="4" fill="#22d3ee"/>
+    <text x="32" y="19" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12" font-weight="600" letter-spacing="1.2" fill="#cbd5e1">HYBRID UCI ENGINE • C++20 / CUDA</text>
+
+    <!-- Title -->
+    <text x="0" y="72" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="42" font-weight="700" fill="#f8fafc" letter-spacing="-0.5">
+      AxiomChess <tspan fill="#64748b" font-weight="400">—</tspan> <tspan fill="#e2e8f0" font-weight="600">Search Architecture</tspan>
+    </text>
+    <text x="0" y="104" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="18" fill="#94a3b8">
+      Three selectable search modes combining LC0 neural positional judgment with selective tactical verification
+    </text>
+  </g>
+
+  <!-- ==================== CARD 1: mcts ==================== -->
+  <g transform="translate(80, 196)" filter="url(#cardShadow)">
+    <rect width="456" height="536" rx="18" fill="url(#cardBg)" stroke="#1e293b" stroke-width="1.5"/>
+    <!-- Top Accent Bar -->
+    <rect x="0" y="0" width="456" height="5" rx="2.5" fill="url(#cyanLine)"/>
+
+    <!-- Mode Pill -->
+    <rect x="28" y="28" width="94" height="30" rx="8" fill="#083344" stroke="#06b6d4" stroke-width="1"/>
+    <text x="75" y="48" text-anchor="middle" font-family="Consolas, monospace" font-size="15" font-weight="700" fill="#22d3ee">mcts</text>
+    <text x="428" y="48" text-anchor="end" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12" font-weight="600" letter-spacing="0.8" fill="#64748b">MODE 01</text>
+
+    <!-- Card Title -->
+    <text x="28" y="92" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="22" font-weight="700" fill="#f8fafc">Pure LC0-Style MCTS</text>
+    <text x="28" y="116" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14" fill="#94a3b8">Baseline neural tree search without tactical overrides</text>
+
+    <!-- Mini Flow Diagram -->
+    <rect x="28" y="140" width="400" height="106" rx="12" fill="#090e1a" stroke="#1e293b" stroke-width="1"/>
+    <!-- Nodes -->
+    <rect x="44" y="170" width="84" height="44" rx="8" fill="#0f172a" stroke="#06b6d4" stroke-width="1.2"/>
+    <text x="86" y="190" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#e2e8f0">Root</text>
+    <text x="86" y="205" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="10" fill="#22d3ee">PUCT + FPU</text>
+
+    <path d="M 132 192 L 154 192" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round"/>
+    <polygon points="154,188 162,192 154,196" fill="#38bdf8"/>
+
+    <rect x="166" y="170" width="114" height="44" rx="8" fill="#0f172a" stroke="#0ea5e9" stroke-width="1.2"/>
+    <text x="223" y="190" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#e2e8f0">GPU Batch</text>
+    <text x="223" y="205" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="10" fill="#7dd3fc">NN Policy + V</text>
+
+    <path d="M 284 192 L 306 192" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round"/>
+    <polygon points="306,188 314,192 306,196" fill="#38bdf8"/>
+
+    <rect x="318" y="170" width="94" height="44" rx="8" fill="#0f172a" stroke="#06b6d4" stroke-width="1.2"/>
+    <text x="365" y="190" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#e2e8f0">Backprop</text>
+    <text x="365" y="205" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="10" fill="#22d3ee">LCB Select</text>
+
+    <!-- Bullet Points -->
+    <g transform="translate(28, 274)" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14.5" fill="#cbd5e1">
+      <circle cx="7" cy="-4" r="3.5" fill="#22d3ee"/>
+      <text x="22" y="0" font-weight="600" fill="#f1f5f9">Dynamic Logarithmic cpuct(N)</text>
+      <text x="22" y="20" font-size="13" fill="#94a3b8">FPU reduction &amp; PolicySoftmaxTemp scaling</text>
+
+      <circle cx="7" cy="56" r="3.5" fill="#22d3ee"/>
+      <text x="22" y="60" font-weight="600" fill="#f1f5f9">LCB Root Selection &amp; Mate Preference</text>
+      <text x="22" y="80" font-size="13" fill="#94a3b8">Tree reuse across moves + 2-fold draw handling</text>
+
+      <circle cx="7" cy="116" r="3.5" fill="#22d3ee"/>
+      <text x="22" y="120" font-weight="600" fill="#f1f5f9">Double-Buffered CPU/GPU Overlap</text>
+      <text x="22" y="140" font-size="13" fill="#94a3b8">Collision-tolerant batching for high NPS</text>
+    </g>
+
+    <!-- Bottom Tag -->
+    <rect x="28" y="472" width="400" height="40" rx="10" fill="#082f49" fill-opacity="0.5" stroke="#0e7490" stroke-width="1"/>
+    <text x="228" y="497" text-anchor="middle" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" font-weight="600" fill="#67e8f9">BEST FOR: Pure Neural Positional Reference</text>
+  </g>
+
+  <!-- ==================== CARD 2: mcts_extended ==================== -->
+  <g transform="translate(572, 196)" filter="url(#cardShadow)">
+    <rect width="456" height="536" rx="18" fill="url(#cardBg)" stroke="#1e293b" stroke-width="1.5"/>
+    <!-- Top Accent Bar -->
+    <rect x="0" y="0" width="456" height="5" rx="2.5" fill="url(#amberLine)"/>
+
+    <!-- Mode Pill -->
+    <rect x="28" y="28" width="146" height="30" rx="8" fill="#451a03" stroke="#f59e0b" stroke-width="1"/>
+    <text x="101" y="48" text-anchor="middle" font-family="Consolas, monospace" font-size="14" font-weight="700" fill="#fbbf24">mcts_extended</text>
+    <text x="428" y="48" text-anchor="end" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12" font-weight="600" letter-spacing="0.8" fill="#64748b">MODE 02</text>
+
+    <!-- Card Title -->
+    <text x="28" y="92" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="22" font-weight="700" fill="#f8fafc">Adversarial Tactic Calculus</text>
+    <text x="28" y="116" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14" fill="#94a3b8">Eliminates short-horizon blunders via ATC</text>
+
+    <!-- Mini Flow Diagram -->
+    <rect x="28" y="140" width="400" height="106" rx="12" fill="#090e1a" stroke="#1e293b" stroke-width="1"/>
+    <rect x="42" y="164" width="112" height="56" rx="8" fill="#0f172a" stroke="#f59e0b" stroke-width="1.2"/>
+    <text x="98" y="185" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#fef3c7">6-Ply Prover</text>
+    <text x="98" y="201" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="10" fill="#fbbf24">Root Quiescence</text>
+    <text x="98" y="213" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="9.5" fill="#94a3b8">Checks / Captures</text>
+
+    <path d="M 158 192 L 178 192" stroke="#fbbf24" stroke-width="1.8" stroke-linecap="round"/>
+    <polygon points="178,188 186,192 178,196" fill="#fbbf24"/>
+
+    <rect x="190" y="164" width="112" height="56" rx="8" fill="#0f172a" stroke="#f59e0b" stroke-width="1.2"/>
+    <text x="246" y="185" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#fef3c7">Leaf ATC</text>
+    <text x="246" y="201" text-anchor="middle" font-family="Consolas, monospace" font-size="10" fill="#fbbf24">apply_atc()</text>
+    <text x="246" y="213" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="9.5" fill="#94a3b8">Conf &gt;= 0.30</text>
+
+    <path d="M 306 192 L 326 192" stroke="#fbbf24" stroke-width="1.8" stroke-linecap="round"/>
+    <polygon points="326,188 334,192 326,196" fill="#fbbf24"/>
+
+    <rect x="338" y="164" width="76" height="56" rx="8" fill="#0f172a" stroke="#d97706" stroke-width="1.2"/>
+    <text x="376" y="189" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#e2e8f0">MCTS</text>
+    <text x="376" y="205" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="10" fill="#fbbf24">Refined P/V</text>
+
+    <!-- Bullet Points -->
+    <g transform="translate(28, 274)" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14.5" fill="#cbd5e1">
+      <circle cx="7" cy="-4" r="3.5" fill="#fbbf24"/>
+      <text x="22" y="0" font-weight="600" fill="#f1f5f9">6-Ply Root Tactical Prover</text>
+      <text x="22" y="20" font-size="13" fill="#94a3b8">Catches forced mates &amp; blunders at the root</text>
+
+      <circle cx="7" cy="56" r="3.5" fill="#fbbf24"/>
+      <text x="22" y="60" font-weight="600" fill="#f1f5f9">Entropy-Gated Leaf Refinement</text>
+      <text x="22" y="80" font-size="13" fill="#94a3b8">Adjusts priors/values only when replyConf &gt;= 0.30</text>
+
+      <circle cx="7" cy="116" r="3.5" fill="#fbbf24"/>
+      <text x="22" y="120" font-weight="600" fill="#f1f5f9">Preserves Positional Sacrifices</text>
+      <text x="22" y="140" font-size="13" fill="#94a3b8">Sound NN sacrifices remain untouched by gating</text>
+    </g>
+
+    <!-- Bottom Tag -->
+    <rect x="28" y="472" width="400" height="40" rx="10" fill="#451a03" fill-opacity="0.55" stroke="#b45309" stroke-width="1"/>
+    <text x="228" y="497" text-anchor="middle" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" font-weight="600" fill="#fcd34d">BEST FOR: Balanced Tactical Safety + NN Style</text>
+  </g>
+
+  <!-- ==================== CARD 3: hybrid_mcts ==================== -->
+  <g transform="translate(1064, 196)" filter="url(#cardShadow)">
+    <rect width="456" height="536" rx="18" fill="url(#cardBg)" stroke="#3b0764" stroke-width="1.5"/>
+    <!-- Top Accent Bar -->
+    <rect x="0" y="0" width="456" height="5" rx="2.5" fill="url(#violetLine)"/>
+
+    <!-- Mode Pill -->
+    <rect x="28" y="28" width="132" height="30" rx="8" fill="#2e1065" stroke="#a78bfa" stroke-width="1"/>
+    <text x="94" y="48" text-anchor="middle" font-family="Consolas, monospace" font-size="14" font-weight="700" fill="#c4b5fd">hybrid_mcts</text>
+    <rect x="342" y="31" width="86" height="24" rx="12" fill="#4c1d95" stroke="#8b5cf6" stroke-width="1"/>
+    <text x="385" y="47" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700" fill="#ede9fe">DEFAULT</text>
+
+    <!-- Card Title -->
+    <text x="28" y="92" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="22" font-weight="700" fill="#f8fafc">MCTS + Alpha-Beta RootProof</text>
+    <text x="28" y="116" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14" fill="#94a3b8">Deep combinations &amp; attacking sacrifices</text>
+
+    <!-- Mini Flow Diagram -->
+    <rect x="28" y="140" width="400" height="106" rx="12" fill="#090e1a" stroke="#1e293b" stroke-width="1"/>
+    <!-- Top Parallel Branch -->
+    <rect x="44" y="152" width="170" height="36" rx="7" fill="#0f172a" stroke="#a78bfa" stroke-width="1.2"/>
+    <text x="129" y="174" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#ede9fe">Neural MCTS + Leaf Quiesc.</text>
+
+    <!-- Bottom Parallel Branch -->
+    <rect x="44" y="198" width="170" height="36" rx="7" fill="#0f172a" stroke="#8b5cf6" stroke-width="1.2"/>
+    <text x="129" y="220" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#c4b5fd">Parallel RootProof (D8-12)</text>
+
+    <!-- Merge Arrows -->
+    <path d="M 218 170 L 254 190" stroke="#c084fc" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M 218 216 L 254 196" stroke="#c084fc" stroke-width="1.8" stroke-linecap="round"/>
+    <polygon points="254,187 262,193 253,198" fill="#c084fc"/>
+
+    <!-- Blend Box -->
+    <rect x="266" y="164" width="146" height="58" rx="8" fill="#1e1b4b" stroke="#a78bfa" stroke-width="1.3"/>
+    <text x="339" y="186" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#f5f3ff">Gated Blend</text>
+    <text x="339" y="202" text-anchor="middle" font-family="Consolas, monospace" font-size="10" fill="#c4b5fd">HybridQWeight</text>
+    <text x="339" y="214" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="9.5" fill="#a5b4fc">+ Decay Bonus</text>
+
+    <!-- Bullet Points -->
+    <g transform="translate(28, 274)" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14.5" fill="#cbd5e1">
+      <circle cx="7" cy="-4" r="3.5" fill="#c084fc"/>
+      <text x="22" y="0" font-weight="600" fill="#f1f5f9">Parallel Alpha-Beta RootProof</text>
+      <text x="22" y="20" font-size="13" fill="#94a3b8">Iterative deepening (D8-12, CPU or NN leaf eval)</text>
+
+      <circle cx="7" cy="56" r="3.5" fill="#c084fc"/>
+      <text x="22" y="60" font-weight="600" fill="#f1f5f9">Single-Pass Leaf Quiescence</text>
+      <text x="22" y="80" font-size="13" fill="#94a3b8">Mate detection on non-quiet leaves in 1 GPU pass</text>
+
+      <circle cx="7" cy="116" r="3.5" fill="#c084fc"/>
+      <text x="22" y="120" font-weight="600" fill="#f1f5f9">Strategic MCTS Authority</text>
+      <text x="22" y="140" font-size="13" fill="#94a3b8">Visit-decaying proofQBonus keeps long-term control</text>
+    </g>
+
+    <!-- Bottom Tag -->
+    <rect x="28" y="472" width="400" height="40" rx="10" fill="#2e1065" fill-opacity="0.6" stroke="#7c3aed" stroke-width="1"/>
+    <text x="228" y="497" text-anchor="middle" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" font-weight="600" fill="#ddd6fe">BEST FOR: Deep Combinations &amp; Maximum Strength</text>
+  </g>
+
+  <!-- ==================== FOOTER: DUAL GPU PIPELINE ==================== -->
+  <g transform="translate(80, 764)">
+    <rect width="1440" height="92" rx="14" fill="#0f172a" fill-opacity="0.9" stroke="#1e293b" stroke-width="1.5"/>
+
+    <text x="28" y="34" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="1.2" fill="#94a3b8">DUAL GPU INFERENCE PIPELINE</text>
+    <text x="28" y="64" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#f8fafc">LC0 112-Plane Input + 1858 Policy</text>
+
+    <!-- Pill 1: Native CUDA -->
+    <rect x="360" y="18" width="510" height="56" rx="10" fill="#090e1a" stroke="#0891b2" stroke-width="1.2"/>
+    <circle cx="384" cy="46" r="5" fill="#22d3ee"/>
+    <text x="400" y="41" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14" font-weight="700" fill="#e2e8f0">Native CUDA FP16 Backend</text>
+    <text x="400" y="61" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12.5" fill="#94a3b8">Classical ResNet, SE-ResNet (ReLU/Mish), T79 Attention • CUDA Graphs</text>
+
+    <!-- Pill 2: ONNX-CUDA -->
+    <rect x="894" y="18" width="518" height="56" rx="10" fill="#090e1a" stroke="#7c3aed" stroke-width="1.2"/>
+    <circle cx="918" cy="46" r="5" fill="#c084fc"/>
+    <text x="934" y="41" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14" font-weight="700" fill="#e2e8f0">ONNX-CUDA Auto-Routing (FP32 / FP16)</text>
+    <text x="934" y="61" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12.5" fill="#94a3b8">T60 / T70 / T75 / T80 / T82 &amp; BT2 / BT3 / BT4 Transformers (via lc0 leela2onnx)</text>
+  </g>
+</svg>
