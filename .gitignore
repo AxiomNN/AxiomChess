@@ -1,0 +1,43 @@
+# Build & IDE artifacts
+build/
+out/
+x64/
+Win32/
+.vs/
+*.sln
+*.vcxproj*
+*.user
+*.suo
+*.pdb
+*.ilk
+*.obj
+*.lib
+*.exp
+*.exe
+*.dll
+
+# Neural network weights & ONNX cache
+weights/
+onnx_cache/
+*.pb
+*.pb.gz
+*.onnx
+*.nnue
+
+# Large third-party binary SDKs (download/install locally)
+third_party/onnxruntime_gpu_cu12/
+third_party/onnxruntime*/
+third_party/lc0/
+
+# Syzygy tablebases
+syzygy/
+*.rtbw
+*.rtbz
+
+# OS / editor temp files
+.DS_Store
+Thumbs.db
+*.tmp
+*.bak
+*.log
+AXIOMCHESS - KEY CONCEPTS E DIFFERE.txt
