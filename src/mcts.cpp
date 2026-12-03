@@ -622,6 +622,39 @@ float compute_priors_from_policy(const Position& pos,
     return value;
 }
 
+void apply_root_proof_child_bonus(MctsNode* child,
+                                  int idx,
+                                  const std::vector<float>* rootProofCp,
+                                  const RootTactics::Config* rootProofCfg) {
+    if (!rootProofCp || !rootProofCfg || idx < 0 ||
+        idx >= static_cast<int>(rootProofCp->size())) {
+        return;
+    }
+    const float pcp = (*rootProofCp)[static_cast<size_t>(idx)];
+    if (!std::isfinite(pcp)) return;
+
+    if (pcp >= 28000.0f) {
+        const int pv = std::max(0, rootProofCfg->proofPseudoVisits);
+        if (pv > 0) {
+            child->visits += static_cast<uint32_t>(pv);
+            child->totalValue -= static_cast<double>(pv);
+        }
+        const float plyDist = std::clamp(29000.0f - pcp, 0.0f, 1000.0f);
+        child->proofQBonus = std::max(1.0f, rootProofCfg->proofQBonus) - plyDist * 0.0001f;
+    } else if (pcp <= -28000.0f) {
+        const float plyDist = std::clamp(29000.0f + pcp, 0.0f, 1000.0f);
+        child->proofQBonus = -std::max(1.0f, rootProofCfg->proofQBonus) + plyDist * 0.0001f;
+    } else if (pcp > 250.0f && rootProofCfg->proofPseudoVisits > 0) {
+        const int pv = rootProofCfg->proofPseudoVisits;
+        const double q = std::tanh(pcp / 400.0);
+        child->visits += static_cast<uint32_t>(pv);
+        child->totalValue -= q * static_cast<double>(pv);
+        // Keep non-mate bonus within Q scale so MCTS can still refute false positives.
+        const float rawBonus = 0.0015f * rootProofCfg->proofQBonus * static_cast<float>(q);
+        child->proofQBonus = std::clamp(rawBonus, -0.15f, 0.15f);
+    }
+}
+
 void install_children_from_priors(MctsNode* node,
                                   const Position& pos,
                                   const MoveList& legal,
@@ -643,17 +676,8 @@ void install_children_from_priors(MctsNode* node,
         auto child = std::make_unique<MctsNode>();
         child->move = legal.moves[i];
         child->prior = priors[i];
-        if (rootProofCp && rootProofCfg && i < static_cast<int>(rootProofCp->size()) &&
-            std::isfinite((*rootProofCp)[static_cast<size_t>(i)]) &&
-            (*rootProofCp)[static_cast<size_t>(i)] > 250.0f && rootProofCfg->proofPseudoVisits > 0) {
-            const float pcp = (*rootProofCp)[static_cast<size_t>(i)];
-            const int pv = rootProofCfg->proofPseudoVisits;
-            const double q = std::tanh(pcp / 400.0);
-            child->visits += static_cast<uint32_t>(pv);
-            child->totalValue -= q * static_cast<double>(pv);
-            const float scale = (pcp >= 28000.0f) ? 1.0f : 0.25f;
-            child->proofQBonus = scale * rootProofCfg->proofQBonus * static_cast<float>(q);
-        } else if (extQBonus && i < static_cast<int>(extQBonus->size())) {
+        apply_root_proof_child_bonus(child.get(), i, rootProofCp, rootProofCfg);
+        if (child->proofQBonus == 0.0f && extQBonus && i < static_cast<int>(extQBonus->size())) {
             child->proofQBonus = (*extQBonus)[static_cast<size_t>(i)];
         }
         node->children.push_back(std::move(child));
@@ -705,19 +729,8 @@ void build_children_from_cache(MctsNode* node,
         auto child = std::make_unique<MctsNode>();
         child->move = Move(ce.moves[i]);
         child->prior = ce.priors[i];
-        if (rootProofCp && rootProofCfg && i < static_cast<int>(rootProofCp->size()) &&
-            std::isfinite((*rootProofCp)[static_cast<size_t>(i)]) &&
-            (*rootProofCp)[static_cast<size_t>(i)] > 250.0f && rootProofCfg->proofQBonus > 0.0f) {
-            const float pcp = (*rootProofCp)[static_cast<size_t>(i)];
-            const double q = std::tanh(pcp / 400.0);
-            const float scale = (pcp >= 28000.0f) ? 1.0f : 0.25f;
-            child->proofQBonus = scale * rootProofCfg->proofQBonus * static_cast<float>(q);
-            if (rootProofCfg->proofPseudoVisits > 0) {
-                const int pv = rootProofCfg->proofPseudoVisits;
-                child->visits += static_cast<uint32_t>(pv);
-                child->totalValue -= q * static_cast<double>(pv);
-            }
-        } else if (extQBonus && i < static_cast<int>(extQBonus->size())) {
+        apply_root_proof_child_bonus(child.get(), static_cast<int>(i), rootProofCp, rootProofCfg);
+        if (child->proofQBonus == 0.0f && extQBonus && i < static_cast<int>(extQBonus->size())) {
             child->proofQBonus = (*extQBonus)[static_cast<size_t>(i)];
         }
         node->children.push_back(std::move(child));
@@ -799,9 +812,16 @@ MctsNode* pick_best_root_child(const MctsNode* root, const MctsConfig& cfg) {
                        rootScore(c.get()) > rootScore(bestChild)) {
                 bestChild = c.get();
             }
-        } else if (c->visits > bestChild->visits ||
-                   (c->visits == bestChild->visits && -c->q() > -bestChild->q())) {
-            bestChild = c.get();
+        } else {
+            const bool bestMated = bestChild->proofQBonus <= -0.5f;
+            const bool candMated = c->proofQBonus <= -0.5f;
+            if (bestMated && !candMated && c->visits > 0) {
+                bestChild = c.get();
+            } else if (!(!bestMated && candMated) &&
+                       (c->visits > bestChild->visits ||
+                        (c->visits == bestChild->visits && -c->q() > -bestChild->q()))) {
+                bestChild = c.get();
+            }
         }
     }
     return bestChild;
@@ -973,22 +993,28 @@ float MctsEngine::expand_root(MctsNode* root,
                                       attackPtr, proofPtr, &rootProofCfg, extLogitPtr, extQPtr, inFmt);
 }
 
-void MctsEngine::extract_pv(const MctsNode* root, std::vector<Move>& pv) const {
+void extract_pv_from(const MctsNode* root, std::vector<Move>& pv, const MctsNode* rootBest) {
     pv.clear();
     const MctsNode* cur = root;
     while (cur && !cur->children.empty()) {
-        const MctsNode* best = nullptr;
-        uint32_t bestVisits = 0;
-        for (const auto& c : cur->children) {
-            if (c->visits > bestVisits) {
-                bestVisits = c->visits;
-                best = c.get();
+        const MctsNode* best = (cur == root && rootBest) ? rootBest : nullptr;
+        if (!best) {
+            uint32_t bestVisits = 0;
+            for (const auto& c : cur->children) {
+                if (c->visits > bestVisits) {
+                    bestVisits = c->visits;
+                    best = c.get();
+                }
             }
         }
         if (!best) break;
         pv.push_back(best->move);
         cur = best;
     }
+}
+
+void MctsEngine::extract_pv(const MctsNode* root, std::vector<Move>& pv) const {
+    extract_pv_from(root, pv, nullptr);
 }
 
 Move MctsEngine::search(Position& rootPos,
@@ -1253,7 +1279,7 @@ Move MctsEngine::search(Position& rootPos,
                             lastInfoTime = now;
                             MctsNode* curBest = pick_best_root_child(root.get(), cfg);
                             std::vector<Move> curPv;
-                            extract_pv(root.get(), curPv);
+                            extract_pv_from(root.get(), curPv, curBest);
                             uint64_t curNodes = simulations.load(std::memory_order_relaxed) +
                                                 tacticalNodes.load(std::memory_order_relaxed);
                             int curCp = value_to_cp(-curBest->q());
@@ -1366,11 +1392,11 @@ Move MctsEngine::search(Position& rootPos,
                 if (leaf.legal.size == 0) {
                     leaf.resolved = true;
                     leaf.isTerminal = true;
-                    if (cfg.pureLc0Mode && leaf.pos.checkers()) {
+                    if (leaf.pos.checkers()) {
                         const float ply = static_cast<float>(leaf.pathPositions.size());
                         leaf.value = -1.0f + std::min(0.05f, ply * 1e-4f);
                     } else {
-                        leaf.value = leaf.pos.checkers() ? -1.0f : 0.0f;
+                        leaf.value = 0.0f;
                     }
                     continue;
                 }
@@ -1476,7 +1502,7 @@ Move MctsEngine::search(Position& rootPos,
 
     outNodes = root->visits + tacticalNodes.load();
     outScoreCp = value_to_cp(-bestChild->q());
-    extract_pv(root.get(), outPv);
+    extract_pv_from(root.get(), outPv, bestChild);
     Move bestMove = bestChild->move;
     if (inOutRoot) *inOutRoot = std::move(root);
     return bestMove;

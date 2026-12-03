@@ -34,6 +34,11 @@ syzygy/
 *.rtbw
 *.rtbz
 
+# Python virtualenv & release archives
+.venv/
+release/
+*.zip
+
 # OS / editor temp files
 .DS_Store
 Thumbs.db

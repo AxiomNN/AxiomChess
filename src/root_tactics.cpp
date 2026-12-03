@@ -220,6 +220,7 @@ int alphabeta(Position& pos,
         // Resolve immediate exchanges with a full window; then use the NN value
         // of the actual proof line plus the exchange delta.
         int q = tactical_quiescence(pos, -INF, INF, 0, nodes);
+        if (std::abs(q) >= 28000) return q;
         const int tacticalDelta = q - tactical_static_eval(pos);
         if (cfg.useNnEval && nnEval) return nnEval->evaluate_cp(pos, history) + tacticalDelta;
         return q + proof_static_eval(pos) - tactical_static_eval(pos);
