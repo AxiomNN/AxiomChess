@@ -246,7 +246,7 @@ bool is_quiet_position(Position& pos, int tacticalPly) {
     return !is_zugzwang(pos);
 }
 
-int tactical_quiescence(Position& pos, int alpha, int beta, int tacticalPly, uint64_t& nodes) {
+int tactical_quiescence(Position& pos, int alpha, int beta, int tacticalPly, uint64_t& nodes, uint64_t nodeCap) {
     ++nodes;
 
     if (pos.rule50_count() >= 100) {
@@ -265,8 +265,8 @@ int tactical_quiescence(Position& pos, int alpha, int beta, int tacticalPly, uin
         }
     }
 
-    if (tacticalPly >= MAX_TACTICAL_PLY) {
-        return standPat;
+    if (tacticalPly >= MAX_TACTICAL_PLY || (nodeCap > 0 && nodes >= nodeCap)) {
+        return inCheck ? standPat : alpha;
     }
 
     // If in check, we must search all legal evasions to avoid missing mate/stalemate
@@ -279,8 +279,9 @@ int tactical_quiescence(Position& pos, int alpha, int beta, int tacticalPly, uin
 
         StateInfo st;
         for (Move m : evasions) {
+            if (nodeCap > 0 && nodes >= nodeCap) break;
             pos.do_move(m, st);
-            int score = -tactical_quiescence(pos, -beta, -alpha, tacticalPly + 1, nodes);
+            int score = -tactical_quiescence(pos, -beta, -alpha, tacticalPly + 1, nodes, nodeCap);
             pos.undo_move(m);
             if (score >= beta) return beta;
             if (score > alpha) alpha = score;
@@ -300,8 +301,9 @@ int tactical_quiescence(Position& pos, int alpha, int beta, int tacticalPly, uin
             StateInfo st;
             int best = -30000;
             for (Move m : legal) {
+                if (nodeCap > 0 && nodes >= nodeCap) break;
                 pos.do_move(m, st);
-                int score = -tactical_quiescence(pos, -beta, -alpha, tacticalPly + 1, nodes);
+                int score = -tactical_quiescence(pos, -beta, -alpha, tacticalPly + 1, nodes, nodeCap);
                 pos.undo_move(m);
                 if (score > best) best = score;
                 if (score >= beta) return beta;
@@ -314,9 +316,10 @@ int tactical_quiescence(Position& pos, int alpha, int beta, int tacticalPly, uin
 
     StateInfo st;
     for (int i = 0; i < tmoves.size; ++i) {
+        if (nodeCap > 0 && nodes >= nodeCap) break;
         Move m = tmoves.moves[i].move;
         pos.do_move(m, st);
-        int score = -tactical_quiescence(pos, -beta, -alpha, tacticalPly + 1, nodes);
+        int score = -tactical_quiescence(pos, -beta, -alpha, tacticalPly + 1, nodes, nodeCap);
         pos.undo_move(m);
 
         if (score >= beta) {

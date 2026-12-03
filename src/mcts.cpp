@@ -1443,7 +1443,9 @@ Move MctsEngine::search(Position& rootPos,
 
                 leaf.quiet = cfg.useTacticalFilter ? is_quiet_position(leaf.pos, 0) : true;
                 if (!leaf.quiet) {
-                    leaf.qScore = tactical_quiescence(leaf.pos, -30000, 30000, 0, localTacNodes);
+                    constexpr uint64_t kMaxLeafQNodes = 512;
+                    leaf.qScore = tactical_quiescence(leaf.pos, -30000, 30000, 0, localTacNodes,
+                                                      localTacNodes + kMaxLeafQNodes);
                     if (std::abs(leaf.qScore) >= 28000) {
                         leaf.resolved = true;
                         leaf.isTerminal = true;

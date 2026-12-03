@@ -56,6 +56,6 @@ bool is_quiet_position(Position& pos, int tacticalPly);
 int tactical_static_eval(const Position& pos);
 
 // Enhanced Quiescence Search following the 5-tier hierarchy until a Quiet Position
-int tactical_quiescence(Position& pos, int alpha, int beta, int tacticalPly, uint64_t& nodes);
+int tactical_quiescence(Position& pos, int alpha, int beta, int tacticalPly, uint64_t& nodes, uint64_t nodeCap = 0);
 
 } // namespace axiom
