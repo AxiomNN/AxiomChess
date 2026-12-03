@@ -1194,11 +1194,13 @@ Move MctsEngine::search(Position& rootPos,
                 float nnValue = polOut.value;
                 if (!leaf.quiet) {
                     // Hybrid mode: blend single-NN leaf value with the tactical
-                    // quiescence certificate without a second GPU evaluation.
+                    // quiescence certificate only when qsearch finds an actual
+                    // tactical swing vs static material (avoiding static-material bias).
                     if (cfg.useTacticalFilter && cfg.hybridQWeight > 0.0f) {
+                        const int staticCp = tactical_static_eval(leaf.pos);
+                        const float swing = static_cast<float>(std::abs(leaf.qScore - staticCp));
                         const float heat = std::clamp(
-                            std::abs(static_cast<float>(leaf.qScore)) /
-                                std::max(1.0f, cfg.atc.heatScaleCp), 0.0f, 1.0f);
+                            swing / std::max(1.0f, cfg.atc.heatScaleCp), 0.0f, 1.0f);
                         const float lambda = std::clamp(cfg.hybridQWeight * heat, 0.0f, 0.35f);
                         nnValue = (1.0f - lambda) * nnValue +
                                   lambda * cp_to_value(static_cast<float>(leaf.qScore));

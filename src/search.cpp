@@ -432,9 +432,10 @@ void Searcher::search_worker(Position pos, std::vector<StateInfo> history, std::
         };
 
         // Tree Reuse: check if target position matches cached root (0, 1, or 2 plies deep).
-        // Never reuse terminal/leaf nodes with no children (e.g. 2-fold repetition draws).
+        // Skip tree reuse when RootProof is active so each root gets fresh tactical
+        // proof priors without inheriting stale shallow-leaf Q biases.
         std::unique_ptr<MctsNode> reusedRoot;
-        if (hasCachedRoot_ && cachedTree_ && cachedTree_->expanded &&
+        if (!cfg.rootProof.enabled && hasCachedRoot_ && cachedTree_ && cachedTree_->expanded &&
             !cachedTree_->isTerminal && !cachedTree_->children.empty()) {
             Key targetKey = pos.key();
             if (cachedRootPos_.key() == targetKey) {
@@ -445,7 +446,8 @@ void Searcher::search_worker(Position pos, std::vector<StateInfo> history, std::
                 for (auto& c1 : cachedTree_->children) {
                     if (!c1->expanded) continue;
                     p1.do_move(c1->move, st1);
-                    if (p1.key() == targetKey && !c1->isTerminal && !c1->children.empty()) {
+                    if (p1.key() == targetKey && !c1->isTerminal && !c1->children.empty() &&
+                        c1->visits >= 256) {
                         reusedRoot = std::move(c1);
                         break;
                     }
@@ -454,7 +456,7 @@ void Searcher::search_worker(Position pos, std::vector<StateInfo> history, std::
                     for (auto& c2 : c1->children) {
                         if (!c2->expanded || c2->isTerminal || c2->children.empty()) continue;
                         p2.do_move(c2->move, st2);
-                        if (p2.key() == targetKey) {
+                        if (p2.key() == targetKey && c2->visits >= 256) {
                             reusedRoot = std::move(c2);
                             break;
                         }
