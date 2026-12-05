@@ -117,7 +117,8 @@ public:
         std::vector<const Position*> histPtrs;
         const size_t begin = history.size() > 7 ? history.size() - 7 : 0;
         for (size_t i = begin; i < history.size(); ++i) histPtrs.push_back(&history[i]);
-        Lc0Encoder::encode_position(pos, histPtrs, job->input);
+        Lc0Encoder::encode_position(pos, histPtrs, job->input,
+                                    backend_->required_input_format());
 
         auto fut = job->promise.get_future();
         {
@@ -319,8 +320,10 @@ std::vector<int> select_candidates(const Position& pos,
     float minLogit = 1e9f;
     float maxLogit = -1e9f;
     std::vector<float> logits(static_cast<size_t>(n), -10.0f);
+    const int inFmt = cfg.backend ? cfg.backend->required_input_format() : 1;
+    const bool flip = Lc0Encoder::should_flip(pos, inFmt);
     for (int i = 0; i < n; ++i) {
-        const int pi = Lc0Encoder::move_to_policy_index(legal.moves[i], pos.side_to_move());
+        const int pi = Lc0Encoder::move_to_policy_index(legal.moves[i], pos.side_to_move(), flip);
         if (pi >= 0) logits[static_cast<size_t>(i)] = policy[static_cast<size_t>(pi)];
         minLogit = std::min(minLogit, logits[static_cast<size_t>(i)]);
         maxLogit = std::max(maxLogit, logits[static_cast<size_t>(i)]);

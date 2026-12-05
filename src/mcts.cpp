@@ -433,7 +433,8 @@ void compute_extended_root_tactics(const Position& rootPos,
                                    std::vector<float>& outLogitDelta,
                                    std::vector<float>& outQBonus,
                                    uint64_t& tacticalNodes,
-                                   std::atomic<bool>* stopFlag) {
+                                   std::atomic<bool>* stopFlag,
+                                   int inputFormat = 1) {
     const int n = legal.size;
     outLogitDelta.assign(static_cast<size_t>(n), 0.0f);
     outQBonus.assign(static_cast<size_t>(n), 0.0f);
@@ -443,7 +444,7 @@ void compute_extended_root_tactics(const Position& rootPos,
     const int baseQ = tactical_quiescence(pBase, -30000, 30000, 0, tacticalNodes);
 
     const Color us = rootPos.side_to_move();
-    const bool flip = false; // compute_extended_root_tactics only orders by raw policy; caller passes flip if needed
+    const bool flip = Lc0Encoder::should_flip(rootPos, inputFormat);
     std::vector<std::pair<float, int>> byPolicy;
     byPolicy.reserve(static_cast<size_t>(n));
     for (int i = 0; i < n; ++i) {
@@ -645,7 +646,7 @@ void apply_root_proof_child_bonus(MctsNode* child,
         const float plyDist = std::clamp(29000.0f + pcp, 0.0f, 1000.0f);
         child->proofQBonus = -std::max(1.0f, rootProofCfg->proofQBonus) + plyDist * 0.0001f;
     } else if (pcp > 250.0f && rootProofCfg->proofPseudoVisits > 0) {
-        const int pv = rootProofCfg->proofPseudoVisits;
+        const int pv = std::min(rootProofCfg->proofPseudoVisits, 2);
         const double q = std::tanh(pcp / 400.0);
         child->visits += static_cast<uint32_t>(pv);
         child->totalValue -= q * static_cast<double>(pv);
@@ -769,7 +770,7 @@ MctsNode* pick_best_root_child(const MctsNode* root, const MctsConfig& cfg) {
     if (!root || root->children.empty()) return nullptr;
 
     bool anyProofBonus = false;
-    const float bonusThresh = cfg.useTacticalFilter ? 0.5f : 0.0001f;
+    constexpr float bonusThresh = 0.5f;
     for (const auto& c : root->children) {
         if (c->proofQBonus >= bonusThresh) { anyProofBonus = true; break; }
     }
@@ -947,7 +948,7 @@ float MctsEngine::expand_root(MctsNode* root,
         std::vector<float> extLogitDelta, extQBonus;
         const std::vector<float>* extQPtr = nullptr;
         if (enableExtRootTactics && useTacticalPolicyBoost && !useTacticalFilter) {
-            compute_extended_root_tactics(rootPos, legal, policy, extLogitDelta, extQBonus, tacticalNodes, stopFlag);
+            compute_extended_root_tactics(rootPos, legal, policy, extLogitDelta, extQBonus, tacticalNodes, stopFlag, inFmt);
             extQPtr = &extQBonus;
         }
         build_children_from_cache(root, ce, proofPtr, &rootProofCfg, extQPtr);
@@ -982,7 +983,7 @@ float MctsEngine::expand_root(MctsNode* root,
     const std::vector<float>* extQPtr = nullptr;
     if (enableExtRootTactics && useTacticalPolicyBoost && !useTacticalFilter) {
         compute_extended_root_tactics(rootPos, legal, outputs[0].policy,
-                                      extLogitDelta, extQBonus, tacticalNodes, stopFlag);
+                                      extLogitDelta, extQBonus, tacticalNodes, stopFlag, inFmt);
         extLogitPtr = &extLogitDelta;
         extQPtr = &extQBonus;
     }

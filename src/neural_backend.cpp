@@ -43,6 +43,18 @@ constexpr int CenterBonus[64] = {
      0,  0,  0,  0,  0,  0,  0,  0
 };
 
+int infer_onnx_input_format(const std::string& path, int fallbackFmt) {
+    if (fallbackFmt > 1) return fallbackFmt;
+    std::string lower = path;
+    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+    if (lower.find("bt2") != std::string::npos || lower.find("bt3") != std::string::npos ||
+        lower.find("bt4") != std::string::npos || lower.find("t82") != std::string::npos ||
+        lower.find("t81") != std::string::npos || lower.find("canon") != std::string::npos) {
+        return 5;
+    }
+    return fallbackFmt;
+}
+
 } // namespace
 
 bool HeuristicNeuralBackend::load_weights(const std::string& path) {
@@ -335,7 +347,8 @@ std::unique_ptr<INeuralBackend> create_neural_backend(const std::string& weights
                     std::system(cmd.c_str());
                 }
                 if (std::filesystem::exists(cachedOnnx, ec)) {
-                    auto onnx = std::make_unique<OnnxNeuralBackend>(backendPref, net.inputFormat);
+                    const int fmt = infer_onnx_input_format(weightsPath, net.inputFormat);
+                    auto onnx = std::make_unique<OnnxNeuralBackend>(backendPref, fmt);
                     if (onnx->load_weights(cachedOnnx)) {
                         return onnx;
                     }
@@ -347,14 +360,7 @@ std::unique_ptr<INeuralBackend> create_neural_backend(const std::string& weights
             }
         } else {
 #ifdef AXIOM_USE_ONNXRUNTIME
-            int fmt = 1;
-            std::string lower = weightsPath;
-            std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
-            if (lower.find("bt2") != std::string::npos || lower.find("bt3") != std::string::npos ||
-                lower.find("bt4") != std::string::npos || lower.find("t82") != std::string::npos ||
-                lower.find("t81") != std::string::npos || lower.find("canon") != std::string::npos) {
-                fmt = 5;
-            }
+            const int fmt = infer_onnx_input_format(weightsPath, 1);
             auto onnx = std::make_unique<OnnxNeuralBackend>(backendPref, fmt);
             if (onnx->load_weights(weightsPath)) {
                 return onnx;
@@ -365,6 +371,18 @@ std::unique_ptr<INeuralBackend> create_neural_backend(const std::string& weights
     auto fb = std::make_unique<HeuristicNeuralBackend>();
     fb->load_weights(weightsPath);
     return fb;
+}
+
+int infer_onnx_input_format(const std::string& path, int fallbackFmt) {
+    if (fallbackFmt > 1) return fallbackFmt;
+    std::string lower = path;
+    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+    if (lower.find("bt2") != std::string::npos || lower.find("bt3") != std::string::npos ||
+        lower.find("bt4") != std::string::npos || lower.find("t82") != std::string::npos ||
+        lower.find("t81") != std::string::npos || lower.find("canon") != std::string::npos) {
+        return 5;
+    }
+    return fallbackFmt;
 }
 
 } // namespace axiom

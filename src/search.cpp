@@ -391,7 +391,7 @@ void Searcher::search_worker(Position pos, std::vector<StateInfo> history, std::
         if (hasTimeLimit_ && allocatedMs_ < 30) cfg.batchSize = 2;
         else if (hasTimeLimit_ && allocatedMs_ < 80) cfg.batchSize = 4;
         else if (hasTimeLimit_ && allocatedMs_ < 200) cfg.batchSize = 8;
-        else cfg.batchSize = 32;
+        else cfg.batchSize = 16;
         cfg.atc = atcCfg_;
         cfg.cacheGeneration = cacheGeneration_;
         cfg.rootProof = rootProofCfg_;
