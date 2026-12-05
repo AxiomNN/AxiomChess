@@ -85,45 +85,51 @@ cmake --build build --config Release
 
 ## Recommended UCI Presets
 
-### `mcts_extended` — Balanced Hybrid Preset (Recommended)
-Combines strong NN positional judgment (`Atc_KappaMax=7`) with sharp tactical exploration (`Atc_AlphaPolicy=32`, `Atc_ClipLogit=190`) and the 6-ply root tactical prover:
+> **Choosing a Network & Mode for Your GPU:**
+> - **Mid-range / 4–6 GB GPUs (e.g. RTX 3050 Laptop)** in blitz/rapid: fast distilled or medium networks (e.g. `t1-256x10-distilled`, `15x192`, `20x256`) achieve **1,700–2,200+ NN evals/s** and benefit strongly from `hybrid_mcts` or `mcts_extended`.
+> - **Heavy Transformer networks (`768x15x24h-t82`, `BT3-768x15x24h`)**: on 4–6 GB GPUs these run at **~350–450 NPS** via ONNX-CUDA. Pure `SearchMode=mcts` is recommended for maximum tactical accuracy at short time controls; if you use `hybrid_mcts` or `mcts_extended`, use the **Transformer-calibrated presets** below so 1-ply heuristics do not overpower the network's evaluations.
+
+### `mcts_extended` — Transformer Preset (Recommended for `t1`/`t82`/`BT3`)
+Light tactical guardrails that preserve the Transformer's policy and value:
 ```ini
 SearchMode=mcts_extended
 Hash=128
 Threads=2
-Atc_MaxReplies=8
-Atc_AlphaPolicy=32
-Atc_BetaCp=55
-Atc_TauSigCp=95
-Atc_ClipLogit=190
-Atc_HeatScaleCp=300
-Atc_KappaMax=7
-Atc_TauOrCp=155
+Atc_MaxReplies=4
+Atc_AlphaPolicy=8
+Atc_BetaCp=100
+Atc_TauSigCp=140
+Atc_ClipLogit=60
+Atc_HeatScaleCp=500
+Atc_KappaMax=3
+Atc_TauOrCp=180
 ```
-- **NN-Centric / Strategic variant**: `Atc_MaxReplies=6`, `Atc_AlphaPolicy=20`, `Atc_BetaCp=75`, `Atc_TauSigCp=120`, `Atc_ClipLogit=140`, `Atc_HeatScaleCp=380`, `Atc_KappaMax=5`, `Atc_TauOrCp=170`.
-- **Tactical Aggressive variant**: `Atc_MaxReplies=10`, `Atc_AlphaPolicy=45`, `Atc_BetaCp=40`, `Atc_TauSigCp=80`, `Atc_ClipLogit=240`, `Atc_HeatScaleCp=220`, `Atc_KappaMax=22`, `Atc_TauOrCp=100`.
 
-### `hybrid_mcts` — Recommended Preset
-Pairs neural MCTS with Iterative-Deepening Alpha-Beta `RootProof` (`RootProofNnEval=off` reaches depth 5–8 quickly in blitz/rapid; set `RootProofNnEval=on` for long time controls `10m+`):
+- **Fast ResNet / Aggressive Tactical variant (for `20x256`, `15x192`, `t1-256x10`)**: `Atc_MaxReplies=8`, `Atc_AlphaPolicy=32`, `Atc_BetaCp=55`, `Atc_TauSigCp=95`, `Atc_ClipLogit=190`, `Atc_HeatScaleCp=300`, `Atc_KappaMax=7`, `Atc_TauOrCp=155`.
+
+### `hybrid_mcts` — Transformer Preset (Recommended)
+Pairs neural MCTS with a fast, non-intrusive `RootProof` safety check (`100 ms`) and low `HybridQWeight`:
 ```ini
 SearchMode=hybrid_mcts
 Hash=128
 Threads=2
 MoveOverhead=50
-HybridQWeight=18
-Atc_HeatScaleCp=300
+HybridQWeight=3
+Atc_HeatScaleCp=450
 RootProof=on
 RootProofThreads=4
 RootProofNnEval=off
-RootProofDepth=8
-RootProofCandidates=16
-RootProofMs=500
-RootAttackPrior=10
-RootProofWeight=20
+RootProofDepth=6
+RootProofCandidates=8
+RootProofMs=100
+RootAttackPrior=0
+RootProofWeight=3
 RootProofQBonus=80
-RootProofPseudoVisits=12
-RootProofFloor=400
+RootProofPseudoVisits=2
+RootProofFloor=50
 ```
+
+- **Fast ResNet / Blitz variant (for `20x256`, `15x192`)**: `HybridQWeight=18`, `Atc_HeatScaleCp=300`, `RootProofDepth=8`, `RootProofCandidates=16`, `RootProofMs=500`, `RootAttackPrior=10`, `RootProofWeight=20`, `RootProofQBonus=80`, `RootProofPseudoVisits=12`, `RootProofFloor=400` (set `RootProofNnEval=on` for long time controls `10m+`).
 
 ---
 

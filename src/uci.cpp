@@ -214,7 +214,7 @@ void UciEngine::loop() {
         if (!(is >> cmd)) continue;
 
         if (cmd == "uci") {
-            std::cout << "id name AxiomChess 1.0.1\n"
+            std::cout << "id name AxiomChess 1.0.2\n"
                       << "id author AxiomChess\n"
                       << "option name Hash type spin default 16 min 1 max 1024\n"
                       << "option name Threads type spin default 4 min 1 max 64\n"
