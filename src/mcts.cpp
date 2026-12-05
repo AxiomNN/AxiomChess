@@ -430,6 +430,7 @@ void apply_atc(const Position& pos,
 void compute_extended_root_tactics(const Position& rootPos,
                                    const MoveList& legal,
                                    const std::array<float, LC0_POLICY_SIZE>& policy,
+                                   const AtcConfig& atcCfg,
                                    std::vector<float>& outLogitDelta,
                                    std::vector<float>& outQBonus,
                                    uint64_t& tacticalNodes,
@@ -440,8 +441,11 @@ void compute_extended_root_tactics(const Position& rootPos,
     outQBonus.assign(static_cast<size_t>(n), 0.0f);
     if (n <= 1) return;
 
+    constexpr uint64_t kMaxRootTacNodes = 2500;
+    const uint64_t nodeBudgetEnd = tacticalNodes + kMaxRootTacNodes;
+
     Position pBase = rootPos;
-    const int baseQ = tactical_quiescence(pBase, -30000, 30000, 0, tacticalNodes);
+    const int baseQ = tactical_quiescence(pBase, -30000, 30000, 0, tacticalNodes, nodeBudgetEnd);
 
     const Color us = rootPos.side_to_move();
     const bool flip = Lc0Encoder::should_flip(rootPos, inputFormat);
@@ -468,8 +472,8 @@ void compute_extended_root_tactics(const Position& rootPos,
         }
     }
 
-    constexpr uint64_t kMaxRootTacNodes = 2500;
-    const uint64_t nodeBudgetEnd = tacticalNodes + kMaxRootTacNodes;
+    const uint64_t remBudget = (tacticalNodes < nodeBudgetEnd) ? (nodeBudgetEnd - tacticalNodes) : 0;
+    if (remBudget == 0) return;
 
     for (int k = 0; k < n; ++k) {
         const int i = byPolicy[static_cast<size_t>(k)].second;
@@ -488,10 +492,11 @@ void compute_extended_root_tactics(const Position& rootPos,
         if (oppAll.size == 0) {
             score = (p1.checkers() != 0) ? 29000 : 0;
         } else {
-            score = -tactical_quiescence(p1, -30000, 30000, 1, tacticalNodes);
+            score = -tactical_quiescence(p1, -30000, 30000, 1, tacticalNodes, nodeBudgetEnd);
         }
 
         const int rel = score - baseQ;
+        const float maxLogit = std::max(0.0f, atcCfg.clipLogit);
         if (score >= 28000) {
             outLogitDelta[static_cast<size_t>(i)] = 8.0f;
             outQBonus[static_cast<size_t>(i)] = 0.85f;
@@ -502,12 +507,12 @@ void compute_extended_root_tactics(const Position& rootPos,
             // Avoid stalemate when winning
             outLogitDelta[static_cast<size_t>(i)] = -4.0f;
             outQBonus[static_cast<size_t>(i)] = -0.50f;
-        } else if (rel >= 150) {
-            outLogitDelta[static_cast<size_t>(i)] = std::clamp(static_cast<float>(rel) / 200.0f, 0.5f, 3.0f);
-            outQBonus[static_cast<size_t>(i)] = std::clamp(static_cast<float>(rel) / 1000.0f, 0.10f, 0.45f);
-        } else if (rel <= -150) {
-            outLogitDelta[static_cast<size_t>(i)] = -std::clamp(static_cast<float>(-rel) / 200.0f, 0.5f, 3.0f);
-            outQBonus[static_cast<size_t>(i)] = -std::clamp(static_cast<float>(-rel) / 1000.0f, 0.10f, 0.45f);
+        } else if (rel >= 150 && maxLogit > 0.0f) {
+            outLogitDelta[static_cast<size_t>(i)] = std::clamp(static_cast<float>(rel) / 300.0f, 0.0f, maxLogit);
+            outQBonus[static_cast<size_t>(i)] = std::clamp(static_cast<float>(rel) / 2000.0f, 0.0f, 0.15f);
+        } else if (rel <= -150 && maxLogit > 0.0f) {
+            outLogitDelta[static_cast<size_t>(i)] = -std::clamp(static_cast<float>(-rel) / 300.0f, 0.0f, maxLogit);
+            outQBonus[static_cast<size_t>(i)] = -std::clamp(static_cast<float>(-rel) / 2000.0f, 0.0f, 0.15f);
         }
     }
 }
@@ -866,7 +871,7 @@ MctsNode* MctsEngine::select_child(MctsNode* node, const MctsConfig& cfg) const 
         }
         double u = effCpuct * static_cast<double>(c->prior) * sqrtParent
                  / (1.0 + static_cast<double>(effVisits));
-        const double bonus = (!cfg.useTacticalFilter || std::abs(c->proofQBonus) >= 0.5f)
+        const double bonus = (std::abs(c->proofQBonus) >= 0.5f)
             ? static_cast<double>(c->proofQBonus)
             : static_cast<double>(c->proofQBonus) / (1.0 + 0.02 * static_cast<double>(effVisits));
         double score = qParent + bonus + u;
@@ -948,7 +953,7 @@ float MctsEngine::expand_root(MctsNode* root,
         std::vector<float> extLogitDelta, extQBonus;
         const std::vector<float>* extQPtr = nullptr;
         if (enableExtRootTactics && useTacticalPolicyBoost && !useTacticalFilter) {
-            compute_extended_root_tactics(rootPos, legal, policy, extLogitDelta, extQBonus, tacticalNodes, stopFlag, inFmt);
+            compute_extended_root_tactics(rootPos, legal, policy, atcCfg, extLogitDelta, extQBonus, tacticalNodes, stopFlag, inFmt);
             extQPtr = &extQBonus;
         }
         build_children_from_cache(root, ce, proofPtr, &rootProofCfg, extQPtr);
@@ -982,7 +987,7 @@ float MctsEngine::expand_root(MctsNode* root,
     const std::vector<float>* extLogitPtr = nullptr;
     const std::vector<float>* extQPtr = nullptr;
     if (enableExtRootTactics && useTacticalPolicyBoost && !useTacticalFilter) {
-        compute_extended_root_tactics(rootPos, legal, outputs[0].policy,
+        compute_extended_root_tactics(rootPos, legal, outputs[0].policy, atcCfg,
                                       extLogitDelta, extQBonus, tacticalNodes, stopFlag, inFmt);
         extLogitPtr = &extLogitDelta;
         extQPtr = &extQBonus;
