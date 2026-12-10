@@ -107,7 +107,7 @@ Atc_TauOrCp=180
 
 - **Fast ResNet / Aggressive Tactical variant (for `20x256`, `15x192`, `t1-256x10`)**: `Atc_MaxReplies=8`, `Atc_AlphaPolicy=32`, `Atc_BetaCp=55`, `Atc_TauSigCp=95`, `Atc_ClipLogit=190`, `Atc_HeatScaleCp=300`, `Atc_KappaMax=7`, `Atc_TauOrCp=155`.
 
-### `hybrid_mcts` — Transformer Preset (Recommended)
+### `hybrid_mcts` — Transformer Preset (Long TC / Experimental)
 Pairs neural MCTS with a fast, non-intrusive `RootProof` safety check (`100 ms`) and low `HybridQWeight`:
 ```ini
 SearchMode=hybrid_mcts
@@ -130,6 +130,15 @@ RootProofFloor=50
 ```
 
 - **Fast ResNet / Blitz variant (for `20x256`, `15x192`)**: `HybridQWeight=18`, `Atc_HeatScaleCp=300`, `RootProofDepth=8`, `RootProofCandidates=16`, `RootProofMs=500`, `RootAttackPrior=10`, `RootProofWeight=20`, `RootProofQBonus=80`, `RootProofPseudoVisits=12`, `RootProofFloor=400` (set `RootProofNnEval=on` for long time controls `10m+`).
+
+### Recommended Match Configuration (Blitz / Rapid)
+Based on SPRT benchmarks (`t1-256x10-distilled`, `791556`), **`mcts_extended`** is the strongest configuration for blitz and rapid play (`+20 Elo` over pure `mcts`), while `hybrid_mcts` (`RootProof=auto`) is best reserved for long time controls:
+```ini
+SearchMode=mcts_extended
+InputFormat=auto          # set InputFormat=5 explicitly for canonical T82/BT3 .onnx nets
+Hash=256
+Threads=1                 # if using Threads>=2, set TreeReuse=off for multi-thread stability
+```
 
 ---
 
