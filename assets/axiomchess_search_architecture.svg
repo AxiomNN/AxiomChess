@@ -210,7 +210,7 @@
 
     <!-- Bottom Parallel Branch -->
     <rect x="44" y="198" width="170" height="36" rx="7" fill="#0f172a" stroke="#8b5cf6" stroke-width="1.2"/>
-    <text x="129" y="220" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#c4b5fd">Parallel RootProof (D8-12)</text>
+    <text x="129" y="220" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#c4b5fd">Selective RootProof (auto)</text>
 
     <!-- Merge Arrows -->
     <path d="M 218 170 L 254 190" stroke="#c084fc" stroke-width="1.8" stroke-linecap="round"/>
@@ -221,21 +221,21 @@
     <rect x="266" y="164" width="146" height="58" rx="8" fill="#1e1b4b" stroke="#a78bfa" stroke-width="1.3"/>
     <text x="339" y="186" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#f5f3ff">Gated Blend</text>
     <text x="339" y="202" text-anchor="middle" font-family="Consolas, monospace" font-size="10" fill="#c4b5fd">HybridQWeight</text>
-    <text x="339" y="214" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="9.5" fill="#a5b4fc">+ Decay Bonus</text>
+    <text x="339" y="214" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="9.5" fill="#a5b4fc">+ LCB Proof Score</text>
 
     <!-- Bullet Points -->
     <g transform="translate(28, 274)" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14.5" fill="#cbd5e1">
       <circle cx="7" cy="-4" r="3.5" fill="#c084fc"/>
-      <text x="22" y="0" font-weight="600" fill="#f1f5f9">Parallel Alpha-Beta RootProof</text>
-      <text x="22" y="20" font-size="13" fill="#94a3b8">Iterative deepening (D8-12, CPU or NN leaf eval)</text>
+      <text x="22" y="0" font-weight="600" fill="#f1f5f9">Selective Alpha-Beta RootProof</text>
+      <text x="22" y="20" font-size="13" fill="#94a3b8">Auto-gated on attack tension (D8-12, CPU/NN eval)</text>
 
       <circle cx="7" cy="56" r="3.5" fill="#c084fc"/>
       <text x="22" y="60" font-weight="600" fill="#f1f5f9">Single-Pass Leaf Quiescence</text>
       <text x="22" y="80" font-size="13" fill="#94a3b8">Mate detection on non-quiet leaves in 1 GPU pass</text>
 
       <circle cx="7" cy="116" r="3.5" fill="#c084fc"/>
-      <text x="22" y="120" font-weight="600" fill="#f1f5f9">Strategic MCTS Authority</text>
-      <text x="22" y="140" font-size="13" fill="#94a3b8">Visit-decaying proofQBonus keeps long-term control</text>
+      <text x="22" y="120" font-weight="600" fill="#f1f5f9">Shared Lc0Pure PUCT + Proof Scoring</text>
+      <text x="22" y="140" font-size="13" fill="#94a3b8">Persistent mate bonus &amp; LCB-folded advisory score</text>
     </g>
 
     <!-- Bottom Tag -->
@@ -248,7 +248,7 @@
     <rect width="1440" height="92" rx="14" fill="#0f172a" fill-opacity="0.9" stroke="#1e293b" stroke-width="1.5"/>
 
     <text x="28" y="34" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="1.2" fill="#94a3b8">DUAL GPU INFERENCE PIPELINE</text>
-    <text x="28" y="64" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#f8fafc">LC0 112-Plane Input + 1858 Policy</text>
+    <text x="28" y="64" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#f8fafc">LC0 Formats 1–5 (Canonical) + 1858 Policy</text>
 
     <!-- Pill 1: Native CUDA -->
     <rect x="360" y="18" width="510" height="56" rx="10" fill="#090e1a" stroke="#0891b2" stroke-width="1.2"/>
