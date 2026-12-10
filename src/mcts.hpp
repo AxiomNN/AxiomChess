@@ -25,6 +25,11 @@ struct AtcConfig {
     float tauOrCp{150.0f};     // tau_o: temperature for response confidence c(s)
 };
 
+enum class SelectionPolicy {
+    ClassicHybrid,
+    Lc0Pure
+};
+
 struct MctsConfig {
     float cpuct{1.75f};
     int maxTacticalPly{6};
@@ -44,9 +49,12 @@ struct MctsConfig {
     float hybridQWeight{0.35f};
     RootTactics::Config rootProof{};
 
-    // Pure LC0-style MCTS parameters (enabled for MCTS and MCTS_EXTENDED;
-    // leaves hybrid_mcts completely unchanged).
-    bool pureLc0Mode{false};
+    // Selection policy:
+    // - Lc0Pure enables FPU, logarithmic cpuct(N), LCB and collision-tolerant
+    //   batching. It is used by MCTS and MCTS_EXTENDED.
+    // - ClassicHybrid keeps visit-count selection; advisory proof bonuses are
+    //   used only in tie-breaks and in the reported score.
+    SelectionPolicy selectionPolicy{SelectionPolicy::ClassicHybrid};
     float cpuctBase{38739.0f};
     float cpuctFactor{3.894f};
     float fpuValue{0.33f};
@@ -74,6 +82,29 @@ struct MctsNode {
     }
 };
 
+inline bool uses_lc0_policy(const MctsConfig& cfg) {
+    return cfg.selectionPolicy == SelectionPolicy::Lc0Pure;
+}
+
+inline bool is_proven_win(const MctsNode& c) {
+    return c.proofQBonus >= 0.5f;
+}
+
+inline bool is_proven_loss(const MctsNode& c) {
+    return c.proofQBonus <= -0.5f;
+}
+
+inline double root_adjusted_score(const MctsNode& c) {
+    return (c.visits > 0 ? -c.q() : 0.0)
+         + static_cast<double>(c.proofQBonus);
+}
+
+inline void add_backup(MctsNode& n, double childValue) {
+    n.visits += 1;
+    n.totalValue += childValue;
+    n.totalValueSq += childValue * childValue;
+}
+
 class MctsEngine {
 public:
     explicit MctsEngine(std::shared_ptr<INeuralBackend> backend, NNCache* cache = nullptr);
@@ -92,7 +123,6 @@ public:
 
 private:
     MctsNode* select_child(MctsNode* node, const MctsConfig& cfg) const;
-    void extract_pv(const MctsNode* root, std::vector<Move>& pv) const;
     float expand_root(MctsNode* root,
                       Position& rootPos,
                       const std::vector<Position>& gameHistory,

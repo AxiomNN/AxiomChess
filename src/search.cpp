@@ -153,6 +153,24 @@ constexpr int EgKingPSQT[64] = {
 constexpr int PassedBonus[8] = { 0, 8, 15, 25, 42, 70, 115, 0 };
 } // namespace
 
+MctsConfig make_mcts_config(SearchMode mode) {
+    MctsConfig cfg;
+
+    cfg.selectionPolicy = (mode == SearchMode::HYBRID_MCTS)
+                        ? SelectionPolicy::ClassicHybrid
+                        : SelectionPolicy::Lc0Pure;
+
+    cfg.cpuct = (cfg.selectionPolicy == SelectionPolicy::Lc0Pure)
+              ? 1.745f
+              : 1.75f;
+
+    cfg.useTacticalFilter = (mode == SearchMode::HYBRID_MCTS);
+    cfg.useTacticalPolicyBoost = (mode == SearchMode::MCTS_EXTENDED);
+    cfg.policySoftmaxTemp = (mode == SearchMode::MCTS) ? 1.359f : 1.0f;
+
+    return cfg;
+}
+
 Searcher::Searcher() {
     backend_ = create_neural_backend("", backendPref_);
 }
@@ -237,7 +255,7 @@ void Searcher::debug_eval(const Position& pos, const std::vector<Position>& posH
     std::vector<const Position*> ptrs(1, &pos);
     std::vector<NNOutput> outputs;
     const int inFmt = backend_->required_input_format();
-    const bool flip = Lc0Encoder::should_flip(pos, inFmt);
+    const EncoderTransform tr = Lc0Encoder::choose_transform(pos, inFmt);
     Lc0Encoder::encode_position(pos, histPtrs, inputs[0], inFmt);
     backend_->evaluate_batch(inputs, ptrs, outputs);
 
@@ -249,7 +267,7 @@ void Searcher::debug_eval(const Position& pos, const std::vector<Position>& posH
     moves.reserve(legal.size);
     float maxL = -1e9f;
     for (Move m : legal) {
-        int idx = Lc0Encoder::move_to_policy_index(m, us, flip);
+        int idx = Lc0Encoder::move_to_policy_index(m, us, tr);
         float l = (idx >= 0) ? outputs[0].policy[idx] : -10.0f;
         if (l > maxL) maxL = l;
         moves.emplace_back(l, l, m);
@@ -380,14 +398,9 @@ void Searcher::search_worker(Position pos, std::vector<StateInfo> history, std::
     }
 
     MctsEngine mcts(backend_, &nnCache_);
-        MctsConfig cfg;
+        MctsConfig cfg = make_mcts_config(mode_);
         cfg.threads = (hasTimeLimit_ && allocatedMs_ < 80) ? 1 : threads_;
         cfg.batchSize = 16;
-        cfg.useTacticalFilter = (mode_ == SearchMode::HYBRID_MCTS);
-        cfg.useTacticalPolicyBoost = (mode_ == SearchMode::MCTS_EXTENDED);
-        cfg.pureLc0Mode = true;
-        cfg.cpuct = 1.745f;
-        cfg.policySoftmaxTemp = (mode_ == SearchMode::MCTS) ? 1.359f : 1.0f;
         if (hasTimeLimit_ && allocatedMs_ < 30) cfg.batchSize = 2;
         else if (hasTimeLimit_ && allocatedMs_ < 80) cfg.batchSize = 4;
         else if (hasTimeLimit_ && allocatedMs_ < 200) cfg.batchSize = 8;

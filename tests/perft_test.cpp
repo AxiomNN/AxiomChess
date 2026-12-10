@@ -19,6 +19,26 @@ int main() {
     axiom::Bitboards::init();
     axiom::Zobrist::init();
 
+    auto expect_invalid_fen = [](const char* fen) {
+        axiom::Position p;
+        axiom::StateInfo st;
+        try {
+            p.set(fen, &st);
+        } catch (const std::exception&) {
+            return true;
+        }
+        return false;
+    };
+
+    bool fenOk = true;
+    fenOk &= expect_invalid_fen("8/8/8/8/8/8/8/8 w - - 0 1");           // no kings
+    fenOk &= expect_invalid_fen("4k3/8/8/8/8/8/8/4K3 w KQkq - 0 1");    // rights without rooks
+    fenOk &= expect_invalid_fen("4k3/8/8/8/8/8/8/4K3 w - e3 0 1");      // ep wrong rank / no pawn
+    fenOk &= expect_invalid_fen("8/8/8/8/8/4k3/4K3/8 w - - 0 1");       // kings adjacent
+    std::cout << (fenOk ? "[PASS] Invalid FEN rejection\n"
+                        : "[FAIL] Invalid FEN rejection\n");
+    if (!fenOk) return 1;
+
     const std::vector<PerftCase> cases = {
         { "Startpos d1", "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 1, 20 },
         { "Startpos d2", "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 2, 400 },

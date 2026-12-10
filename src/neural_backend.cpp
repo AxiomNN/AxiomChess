@@ -55,6 +55,51 @@ int infer_onnx_input_format(const std::string& path, int fallbackFmt) {
     return fallbackFmt;
 }
 
+#ifdef _WIN32
+bool run_process_silent(const std::wstring& exe,
+                        const std::vector<std::wstring>& args) {
+    std::wstring cmd = L"\"" + exe + L"\"";
+    for (const auto& a : args) {
+        cmd += L" \"";
+        for (wchar_t c : a) {
+            if (c == L'"') cmd += L"\\\"";
+            else cmd += c;
+        }
+        cmd += L'"';
+    }
+
+    std::vector<wchar_t> buf(cmd.begin(), cmd.end());
+    buf.push_back(L'\0');
+
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+
+    BOOL ok = CreateProcessW(
+        exe.c_str(),
+        buf.data(),
+        nullptr,
+        nullptr,
+        FALSE,
+        CREATE_NO_WINDOW,
+        nullptr,
+        nullptr,
+        &si,
+        &pi
+    );
+    if (!ok) return false;
+
+    WaitForSingleObject(pi.hProcess, INFINITE);
+
+    DWORD code = 0;
+    GetExitCodeProcess(pi.hProcess, &code);
+
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return code == 0;
+}
+#endif
+
 } // namespace
 
 bool HeuristicNeuralBackend::load_weights(const std::string& path) {
@@ -88,7 +133,7 @@ void HeuristicNeuralBackend::evaluate_batch(const std::vector<Lc0InputTensor>& /
         MoveList list;
         generate_moves(pos, list, LEGAL);
         for (Move m : list) {
-            int pIdx = Lc0Encoder::move_to_policy_index(m, us);
+            int pIdx = Lc0Encoder::move_to_policy_index(m, us, {});
             if (pIdx < 0) continue;
 
             float logit = 0.0f;
@@ -342,9 +387,19 @@ std::unique_ptr<INeuralBackend> create_neural_backend(const std::string& weights
 
                 if (!std::filesystem::exists(cachedOnnx, ec) && !lc0Exe.empty()) {
                     std::cout << "info string Converting PB/PB.GZ to cached ONNX: " << cachedOnnx << std::endl;
-                    std::string cmd = "\"\"" + lc0Exe + "\" leela2onnx --input=\"" +
-                                      weightsPath + "\" --output=\"" + cachedOnnx + "\" >nul 2>&1\"";
-                    std::system(cmd.c_str());
+#ifdef _WIN32
+                    const std::wstring wLc0 = std::filesystem::path(lc0Exe).wstring();
+                    const std::wstring wIn = std::filesystem::path(weightsPath).wstring();
+                    const std::wstring wOut = std::filesystem::path(cachedOnnx).wstring();
+                    if (!run_process_silent(wLc0,
+                                            { L"leela2onnx",
+                                              L"--input=" + wIn,
+                                              L"--output=" + wOut })) {
+                        std::cerr << "info string lc0 leela2onnx conversion failed\n";
+                    }
+#else
+                    std::cerr << "info string Automatic PB->ONNX conversion is Windows-only\n";
+#endif
                 }
                 if (std::filesystem::exists(cachedOnnx, ec)) {
                     const int fmt = infer_onnx_input_format(weightsPath, net.inputFormat);
@@ -371,18 +426,6 @@ std::unique_ptr<INeuralBackend> create_neural_backend(const std::string& weights
     auto fb = std::make_unique<HeuristicNeuralBackend>();
     fb->load_weights(weightsPath);
     return fb;
-}
-
-int infer_onnx_input_format(const std::string& path, int fallbackFmt) {
-    if (fallbackFmt > 1) return fallbackFmt;
-    std::string lower = path;
-    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
-    if (lower.find("bt2") != std::string::npos || lower.find("bt3") != std::string::npos ||
-        lower.find("bt4") != std::string::npos || lower.find("t82") != std::string::npos ||
-        lower.find("t81") != std::string::npos || lower.find("canon") != std::string::npos) {
-        return 5;
-    }
-    return fallbackFmt;
 }
 
 } // namespace axiom

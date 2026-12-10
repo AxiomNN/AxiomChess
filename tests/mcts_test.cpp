@@ -5,9 +5,11 @@
 #include "neural_backend.hpp"
 #include "nn_cache.hpp"
 #include "position.hpp"
+#include "search.hpp"
 #include "zobrist.hpp"
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <iostream>
 #include <memory>
 #include <vector>
@@ -41,6 +43,41 @@ int main() {
         }
     };
 
+    // 0. SearchMode -> SelectionPolicy isolation
+    {
+        auto lc0 = axiom::make_mcts_config(axiom::SearchMode::MCTS);
+        auto ext = axiom::make_mcts_config(axiom::SearchMode::MCTS_EXTENDED);
+        auto hyb = axiom::make_mcts_config(axiom::SearchMode::HYBRID_MCTS);
+
+        check("MCTS uses Lc0Pure policy",
+              lc0.selectionPolicy == axiom::SelectionPolicy::Lc0Pure);
+        check("MCTS_EXTENDED uses Lc0Pure policy",
+              ext.selectionPolicy == axiom::SelectionPolicy::Lc0Pure);
+        check("HYBRID_MCTS uses ClassicHybrid policy",
+              hyb.selectionPolicy == axiom::SelectionPolicy::ClassicHybrid);
+    }
+
+    {
+        axiom::MctsNode n;
+        n.visits = 10;
+        n.totalValue = -5.0;   // q = -0.5  =>  -q = +0.5
+        n.proofQBonus = 0.15f;
+
+        check("root_adjusted_score includes advisory bonus",
+              std::abs(axiom::root_adjusted_score(n) - 0.65) < 1e-6);
+    }
+
+    {
+        axiom::MctsNode n;
+        axiom::add_backup(n, 0.8);
+        axiom::add_backup(n, -0.4);
+
+        check("add_backup keeps visits/value/valueSq consistent",
+              n.visits == 2 &&
+              std::abs(n.totalValue - 0.4) < 1e-9 &&
+              std::abs(n.totalValueSq - 0.80) < 1e-9);
+    }
+
     // 1. LC0 112-plane encoder & 1858 policy index check
     {
         axiom::Position pos;
@@ -59,7 +96,7 @@ int main() {
         axiom::generate_moves(pos, legal, axiom::LEGAL);
         bool allMapped = true;
         for (axiom::Move m : legal) {
-            int idx = axiom::Lc0Encoder::move_to_policy_index(m, axiom::WHITE);
+            int idx = axiom::Lc0Encoder::move_to_policy_index(m, axiom::WHITE, {});
             if (idx < 0 || idx >= axiom::LC0_POLICY_SIZE) {
                 allMapped = false;
                 break;
@@ -68,16 +105,147 @@ int main() {
         check("All startpos legal moves map to [0..1857]", allMapped);
     }
 
+    // 1b. Canonical LC0 encoder transforms, plane 108 ep, rule50, policy transform
+    {
+        axiom::Position pos;
+        axiom::StateInfo st;
+        pos.set("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", &st);
+        check("Startpos canonical transform is identity",
+              axiom::Lc0Encoder::choose_transform(pos, 3).bits == axiom::NoTransform);
+
+        axiom::Position posPawns;
+        axiom::StateInfo stPawns;
+        posPawns.set("4k3/8/8/8/8/8/4P3/K7 w - - 0 1", &stPawns);
+        check("Canonical flip with pawns when king on a1",
+              axiom::Lc0Encoder::choose_transform(posPawns, 3).bits == axiom::FlipTransform);
+
+        axiom::Position posNoPawns;
+        axiom::StateInfo stNoPawns;
+        posNoPawns.set("4k3/8/8/8/8/8/7K/8 w - - 0 1", &stNoPawns);
+        check("Canonical transpose selected when king on h2 without pawns",
+              axiom::Lc0Encoder::choose_transform(posNoPawns, 3).bits == axiom::TransposeTransform);
+
+        axiom::Position posEp;
+        axiom::StateInfo stEp;
+        posEp.set("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1", &stEp);
+        axiom::Lc0InputTensor epTensor;
+        axiom::Lc0Encoder::encode_single_position(posEp, epTensor, 3);
+        uint64_t plane108 = 0;
+        for (int sq = 0; sq < 64; ++sq) {
+            if (epTensor[108 * 64 + sq] > 0.5f) plane108 |= (1ULL << sq);
+        }
+        check("Plane 108 canonical ep file mask (file E)",
+              plane108 == 0x1010101010101010ULL);
+
+        axiom::Position posR50;
+        axiom::StateInfo stR50;
+        posR50.set("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 37 20", &stR50);
+        axiom::Lc0InputTensor tFmt3, tFmt4;
+        axiom::Lc0Encoder::encode_single_position(posR50, tFmt3, 3);
+        axiom::Lc0Encoder::encode_single_position(posR50, tFmt4, 4);
+        check("Rule50 raw for format 3", std::abs(tFmt3[109 * 64] - 37.0f) < 1e-5f);
+        check("Rule50 /100 for format 4", std::abs(tFmt4[109 * 64] - 0.37f) < 1e-5f);
+
+        axiom::Move a1b1 = axiom::Move::make(axiom::SQ_A1, axiom::SQ_B1);
+        axiom::Move h1g1 = axiom::Move::make(axiom::SQ_H1, axiom::SQ_G1);
+        int t = axiom::Lc0Encoder::move_to_policy_index(a1b1, axiom::WHITE, {axiom::FlipTransform});
+        int r = axiom::Lc0Encoder::move_to_policy_index(h1g1, axiom::WHITE, {});
+        check("Policy follows canonical flip", t == r && t >= 0);
+
+        axiom::Move h8g8 = axiom::Move::make(axiom::SQ_H8, axiom::SQ_G8);
+        int idxT = axiom::Lc0Encoder::move_to_policy_index(a1b1, axiom::WHITE, {axiom::TransposeTransform});
+        int idxR = axiom::Lc0Encoder::move_to_policy_index(h8g8, axiom::WHITE, {});
+        check("Policy transpose matches lc0 MoveToNNIndex", idxT == idxR && idxT >= 0);
+
+        auto plane_nonzero = [](const axiom::Lc0InputTensor& ten, int planeIdx) {
+            for (int sq = 0; sq < 64; ++sq) {
+                if (ten[planeIdx * 64 + sq] != 0.0f) return true;
+            }
+            return false;
+        };
+
+        // Canonical history stops at rule50 == 0
+        {
+            axiom::Position p0, p1;
+            axiom::StateInfo s0, s1;
+            p0.set("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", &s0);
+            p1 = p0;
+            p1.do_move(find_move_uci(p1, "e2e4"), s1); // pawn push -> rule50 == 0
+            axiom::Lc0InputTensor ten;
+            axiom::Lc0Encoder::encode_position(p1, {&p0}, ten, 3);
+            check("Canonical history stops at rule50==0", !plane_nonzero(ten, 13));
+        }
+
+        // Canonical history stops at castling change
+        {
+            axiom::Position p0, p1;
+            axiom::StateInfo s0, s1;
+            p0.set("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 5 10", &s0);
+            p1 = p0;
+            p1.do_move(find_move_uci(p1, "e1d1"), s1); // loses white castling rights, rule50 == 6
+            axiom::Lc0InputTensor ten;
+            axiom::Lc0Encoder::encode_position(p1, {&p0}, ten, 3);
+            check("Canonical history stops at castling change", !plane_nonzero(ten, 13));
+        }
+
+        // Canonical history stops at prior en-passant
+        {
+            axiom::Position p0, p1;
+            axiom::StateInfo s0, s1;
+            p0.set("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1", &s0);
+            p1 = p0;
+            p1.do_move(find_move_uci(p1, "g8f6"), s1); // rule50 == 1, same castling, prior had ep
+            axiom::Lc0InputTensor ten;
+            axiom::Lc0Encoder::encode_position(p1, {&p0}, ten, 3);
+            check("Canonical history stops at prior en-passant", !plane_nonzero(ten, 13));
+        }
+
+        // Canonical V2 (format 5) skips non-repeats and keeps repeats with plane 12
+        {
+            axiom::Position p0, p1, p2;
+            axiom::StateInfo s0, s1, s2;
+            p0.set("4k3/8/8/8/8/8/8/4K2N w - - 4 10", &s0);
+            p1 = p0;
+            p1.do_move(find_move_uci(p1, "h1f2"), s1); // non-repeat (r50=5)
+            p2 = p1;
+            p2.do_move(find_move_uci(p2, "e8d8"), s2); // non-repeat (r50=6)
+
+            axiom::Lc0InputTensor tenSkip;
+            axiom::Lc0Encoder::encode_position(p2, {&p0, &p1}, tenSkip, 5);
+            check("Canonical V2 skips non-repeats beyond current", !plane_nonzero(tenSkip, 13));
+
+            axiom::Position r0, r1, r2;
+            axiom::StateInfo rs0, rs1, rs2;
+            r0.set("4k3/8/8/8/8/8/8/4K2N w - - 4 10", &rs0);
+            r1 = r0;
+            r1.do_move(find_move_uci(r1, "h1f2"), rs1);
+            r2 = r1;
+            r2.do_move(find_move_uci(r2, "e8d8"), rs2);
+            axiom::Position r3 = r2;
+            axiom::StateInfo rs3;
+            r3.do_move(find_move_uci(r3, "f2h1"), rs3);
+            axiom::Position r4 = r3;
+            axiom::StateInfo rs4;
+            r4.do_move(find_move_uci(r4, "d8e8"), rs4); // repeats r0!
+
+            axiom::Lc0InputTensor tenRep;
+            axiom::Lc0Encoder::encode_position(r4, {&r0, &r1, &r2, &r3}, tenRep, 5);
+            check("Canonical V2 sets plane 12 on repeated current position",
+                  tenRep[12 * 64] == 1.0f);
+        }
+    }
+
     // 2. MCTS finds Mate in 1 via Hybrid Tactical/MCTS search
     {
         axiom::Position pos;
         axiom::StateInfo st;
-        // White Qa6, Kf6; Black Kh8 -> Qa8# or Qb7#? Wait: Qa6-a8 is mate! (Kf6 covers g7, g6; Qa8# covers h8, g8, b8)
-        pos.set("7k/8/Q4K2/8/8/8/8/8 w - - 0 1", &st);
+        // White Qa6, Kg6; Black Kh8, black pawn b7 blocks Qc8.
+        // Qa6-a8 is the unique mate in 1: Qa8+ covers g8/h8, Kg6 covers h7/g7.
+        pos.set("7k/1p6/Q5K1/8/8/8/8/8 w - - 0 1", &st);
 
         auto backend = axiom::create_neural_backend("");
         axiom::MctsEngine mcts(std::move(backend));
-        axiom::MctsConfig cfg;
+        axiom::MctsConfig cfg = axiom::make_mcts_config(axiom::SearchMode::HYBRID_MCTS);
         cfg.nodeLimit = 100;
         std::atomic<bool> stop{false};
         uint64_t nodes = 0;
@@ -98,7 +266,7 @@ int main() {
 
         auto backend = axiom::create_neural_backend("");
         axiom::MctsEngine mcts(std::move(backend));
-        axiom::MctsConfig cfg;
+        axiom::MctsConfig cfg = axiom::make_mcts_config(axiom::SearchMode::HYBRID_MCTS);
         cfg.nodeLimit = 200;
         std::atomic<bool> stop{false};
         uint64_t nodes = 0;
@@ -119,7 +287,7 @@ int main() {
         std::shared_ptr<axiom::INeuralBackend> backend = axiom::create_neural_backend("");
         axiom::NNCache cache(16);
         axiom::MctsEngine mcts(backend, &cache);
-        axiom::MctsConfig cfg;
+        axiom::MctsConfig cfg = axiom::make_mcts_config(axiom::SearchMode::HYBRID_MCTS);
         cfg.threads = 4;
         cfg.batchSize = 8;
         cfg.nodeLimit = 400;
@@ -152,7 +320,7 @@ int main() {
 
         std::shared_ptr<axiom::INeuralBackend> backend = axiom::create_neural_backend("");
         axiom::MctsEngine mcts(backend);
-        axiom::MctsConfig cfg;
+        axiom::MctsConfig cfg = axiom::make_mcts_config(axiom::SearchMode::HYBRID_MCTS);
         cfg.nodeLimit = 150;
         std::atomic<bool> stop{false};
         uint64_t nodes = 0;
@@ -184,7 +352,7 @@ int main() {
 
         std::shared_ptr<axiom::INeuralBackend> backend = axiom::create_neural_backend("");
         axiom::MctsEngine mcts(backend);
-        axiom::MctsConfig cfg;
+        axiom::MctsConfig cfg = axiom::make_mcts_config(axiom::SearchMode::HYBRID_MCTS);
         cfg.nodeLimit = 200;
         std::atomic<bool> stop{false};
         uint64_t nodes = 0;
@@ -204,10 +372,8 @@ int main() {
 
         std::shared_ptr<axiom::INeuralBackend> backend = axiom::create_neural_backend("");
         axiom::MctsEngine mcts(backend);
-        axiom::MctsConfig cfg;
+        axiom::MctsConfig cfg = axiom::make_mcts_config(axiom::SearchMode::MCTS_EXTENDED);
         cfg.nodeLimit = 100;
-        cfg.useTacticalFilter = false;
-        cfg.useTacticalPolicyBoost = true;
         std::atomic<bool> stop{false};
         uint64_t nodes = 0;
         int scoreCp = 0;
@@ -226,10 +392,8 @@ int main() {
 
         std::shared_ptr<axiom::INeuralBackend> backend = axiom::create_neural_backend("");
         axiom::MctsEngine mcts(backend);
-        axiom::MctsConfig cfg;
+        axiom::MctsConfig cfg = axiom::make_mcts_config(axiom::SearchMode::MCTS_EXTENDED);
         cfg.nodeLimit = 100;
-        cfg.useTacticalFilter = false;
-        cfg.useTacticalPolicyBoost = true;
         std::atomic<bool> stop{false};
         uint64_t nodes = 0;
         int scoreCp = 0;
@@ -249,10 +413,8 @@ int main() {
 
         std::shared_ptr<axiom::INeuralBackend> backend = axiom::create_neural_backend("");
         axiom::MctsEngine mcts(backend);
-        axiom::MctsConfig cfg;
+        axiom::MctsConfig cfg = axiom::make_mcts_config(axiom::SearchMode::MCTS_EXTENDED);
         cfg.nodeLimit = 100;
-        cfg.useTacticalFilter = false;
-        cfg.useTacticalPolicyBoost = true;
         std::atomic<bool> stop{false};
         uint64_t nodes = 0;
         int scoreCp = 0;

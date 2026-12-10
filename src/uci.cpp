@@ -110,6 +110,7 @@ void UciEngine::handle_setoption(std::istringstream& is) {
         value += token;
     }
 
+    try {
     if (name == "Hash" && !value.empty()) {
         hashSizeMb_ = std::stoi(value);
         searcher_.set_hash_size(hashSizeMb_);
@@ -203,6 +204,10 @@ void UciEngine::handle_setoption(std::istringstream& is) {
                 break;
             }
         }
+    }
+    } catch (const std::exception& e) {
+        std::cout << "info string Invalid value for option '"
+                  << name << "': " << e.what() << std::endl;
     }
 }
 

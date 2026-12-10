@@ -14,7 +14,17 @@ int main(int argc, char* argv[]) {
     axiom::Lc0Encoder::init();
 
     if (argc >= 3 && std::string(argv[1]) == "perft") {
-        int depth = std::stoi(argv[2]);
+        int depth = 0;
+        try {
+            depth = std::stoi(argv[2]);
+        } catch (const std::exception& e) {
+            std::cerr << "Invalid perft depth: " << e.what() << std::endl;
+            return 1;
+        }
+        if (depth < 0 || depth > 7) {
+            std::cerr << "Invalid perft depth (expected 0..7)\n";
+            return 1;
+        }
         std::string fen = (argc >= 4)
             ? argv[3]
             : "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";

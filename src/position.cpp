@@ -135,6 +135,15 @@ void Position::set(const std::string& fenStr, StateInfo* si) {
         throw std::invalid_argument("Invalid FEN rank count");
     }
 
+    if (popcount(pieces(WHITE, KING)) != 1 ||
+        popcount(pieces(BLACK, KING)) != 1) {
+        throw std::invalid_argument("Invalid FEN: each side must have exactly one king");
+    }
+    if (popcount(pieces(WHITE, PAWN)) > 8 ||
+        popcount(pieces(BLACK, PAWN)) > 8) {
+        throw std::invalid_argument("Invalid FEN: too many pawns");
+    }
+
     sideToMove_ = (turnPart == "b") ? BLACK : WHITE;
 
     si->castlingRights = NO_CASTLING;
@@ -147,12 +156,53 @@ void Position::set(const std::string& fenStr, StateInfo* si) {
         }
     }
 
-    if (epPart != "-" && epPart.size() == 2) {
+    auto has_piece = [&](Color c, PieceType pt, Square s) {
+        return piece_on(s) == make_piece(c, pt);
+    };
+    if ((si->castlingRights & WHITE_OO) &&
+        !(has_piece(WHITE, KING, SQ_E1) && has_piece(WHITE, ROOK, SQ_H1))) {
+        throw std::invalid_argument("Invalid FEN: inconsistent white kingside castling rights");
+    }
+    if ((si->castlingRights & WHITE_OOO) &&
+        !(has_piece(WHITE, KING, SQ_E1) && has_piece(WHITE, ROOK, SQ_A1))) {
+        throw std::invalid_argument("Invalid FEN: inconsistent white queenside castling rights");
+    }
+    if ((si->castlingRights & BLACK_OO) &&
+        !(has_piece(BLACK, KING, SQ_E8) && has_piece(BLACK, ROOK, SQ_H8))) {
+        throw std::invalid_argument("Invalid FEN: inconsistent black kingside castling rights");
+    }
+    if ((si->castlingRights & BLACK_OOO) &&
+        !(has_piece(BLACK, KING, SQ_E8) && has_piece(BLACK, ROOK, SQ_A8))) {
+        throw std::invalid_argument("Invalid FEN: inconsistent black queenside castling rights");
+    }
+
+    if (epPart != "-" && epPart.size() == 2 &&
+        epPart[0] >= 'a' && epPart[0] <= 'h' &&
+        epPart[1] >= '1' && epPart[1] <= '8') {
         File f = File(epPart[0] - 'a');
         Rank r = Rank(epPart[1] - '1');
         si->epSquare = make_square(f, r);
+    } else if (epPart != "-") {
+        throw std::invalid_argument("Invalid FEN: malformed en-passant square");
     } else {
         si->epSquare = SQ_NONE;
+    }
+
+    if (si->epSquare != SQ_NONE) {
+        const Rank r = rank_of(si->epSquare);
+        const Color epOwner = ~sideToMove_;
+        if ((sideToMove_ == WHITE && r != RANK_6) ||
+            (sideToMove_ == BLACK && r != RANK_3)) {
+            throw std::invalid_argument("Invalid FEN: en-passant square on wrong rank");
+        }
+        const Square behind = Square(static_cast<int>(si->epSquare) + pawn_push(epOwner));
+        if (piece_on(behind) != make_piece(epOwner, PAWN)) {
+            throw std::invalid_argument("Invalid FEN: en-passant square has no pawn behind it");
+        }
+    }
+
+    if (attackers_to(king_square(~sideToMove_)) & pieces(sideToMove_, KING)) {
+        throw std::invalid_argument("Invalid FEN: kings adjacent");
     }
 
     si->rule50 = halfmove;

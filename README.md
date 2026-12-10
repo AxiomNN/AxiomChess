@@ -14,14 +14,14 @@ AxiomChess is a hybrid UCI chess engine written in **C++20** and **CUDA**, built
 While AxiomChess shares LC0's neural network ecosystem and PUCT/MCTS foundations, it introduces **three selectable search modes** (`SearchMode` UCI option) and a custom dual-GPU inference pipeline:
 
 1. **`mcts` — Pure LC0-Style MCTS**
-   - Pure neural MCTS with FPU reduction, dynamic logarithmic `cpuct(N)`, `PolicySoftmaxTemp`, Lower Confidence Bound (LCB) root selection, mate-distance preference, collision-tolerant batching, and double-buffered CPU/GPU overlap.
+   - Uses the isolated LC0-pure selection policy: neural MCTS with FPU reduction, dynamic logarithmic `cpuct(N)`, `PolicySoftmaxTemp`, Lower Confidence Bound (LCB) root selection, mate-distance preference, collision-tolerant batching, and double-buffered CPU/GPU overlap.
 2. **`mcts_extended` — Adversarial Tactic Calculus (ATC)**
-   - Combines neural MCTS with:
+   - Uses the isolated LC0-pure selection policy plus ATC corrections:
      - **6-ply Multi-Ply Root Tactical Prover** (`tactical_quiescence`) over captures, checks, promotions, tempo threats, and top NN candidate moves to catch forced mates and tactical blunders at the root.
      - **Entropy-Gated Leaf ATC (`apply_atc`)**: refines leaf priors and values only when clear tactical evidence exists (`replyConf >= 0.30`), preserving positional sacrifices judged sound by the neural network.
 3. **`hybrid_mcts` — Neural MCTS + Parallel Alpha-Beta `RootProof`**
    - Pairs neural MCTS with a parallel **Iterative-Deepening Alpha-Beta `RootProof`** search (up to depth 8–12, CPU or batched NN leaf evaluation) to uncover deep combinations and attacking sacrifices.
-   - Evaluates non-quiet MCTS leaves with `tactical_quiescence` for mate detection and confidence-gated value blending (`HybridQWeight`) on a **single GPU forward pass**, with visit-decaying `proofQBonus` so MCTS retains final strategic authority.
+   - Evaluates non-quiet MCTS leaves with `tactical_quiescence` for mate detection and confidence-gated value blending (`HybridQWeight`) on a **single GPU forward pass**, with persistent `proofQBonus` for proven mates; advisory non-mate proof evidence is folded into LCB/tie-break scores and into the reported `score cp`.
 4. **Custom Dual GPU Pipeline**
    - **Native CUDA FP16 Backend** (`cublasGemmEx`, pinned host memory, async CUDA streams, and **CUDA Graphs** per batch size) with zero external runtime dependencies for Classical ResNets, SE-ResNets (ReLU/Mish), and **T79 Attention Policy Heads** (`SELU` embedding + scaled dot-product attention).
    - **ONNX Runtime CUDA Auto-Routing**: automatically converts non-native `.pb`/`.pb.gz` networks (T60/T70/T75, T80/T82, **BT2/BT3/BT4** Transformers) via `lc0 leela2onnx` (cached on disk) and runs them on **ONNX-CUDA** (FP32 and FP16).
@@ -51,7 +51,7 @@ Like LC0, AxiomChess does **not** bundle heavy GPU runtime libraries in this rep
 - **ONNX-CUDA Backend** *(optional, for T60/T70/T80/T82 and BT2/BT3/BT4 nets)*:
   - **ONNX Runtime GPU (CUDA 12)**: `onnxruntime.dll`, `onnxruntime_providers_cuda.dll`, `onnxruntime_providers_shared.dll` (from the official Microsoft ONNX Runtime GPU release).
   - **NVIDIA cuDNN 9.x**: `cudnn64_9.dll` and companion `cudnn_*.dll` libraries required by ONNX Runtime's CUDA provider.
-  - **`lc0.exe`** *(optional)*: if present alongside `AxiomChess.exe`, non-native `.pb`/`.pb.gz` networks are automatically converted to cached `.onnx` via `lc0 leela2onnx`.
+  - **`lc0.exe`** *(optional)*: if present alongside `AxiomChess.exe`, non-native `.pb`/`.pb.gz` networks are automatically converted to cached `.onnx` via `CreateProcessW` (`lc0 leela2onnx`, no shell/command-line `std::system`).
 
 ### Build Steps
 ```powershell

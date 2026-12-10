@@ -321,9 +321,9 @@ std::vector<int> select_candidates(const Position& pos,
     float maxLogit = -1e9f;
     std::vector<float> logits(static_cast<size_t>(n), -10.0f);
     const int inFmt = cfg.backend ? cfg.backend->required_input_format() : 1;
-    const bool flip = Lc0Encoder::should_flip(pos, inFmt);
+    const EncoderTransform tr = Lc0Encoder::choose_transform(pos, inFmt);
     for (int i = 0; i < n; ++i) {
-        const int pi = Lc0Encoder::move_to_policy_index(legal.moves[i], pos.side_to_move(), flip);
+        const int pi = Lc0Encoder::move_to_policy_index(legal.moves[i], pos.side_to_move(), tr);
         if (pi >= 0) logits[static_cast<size_t>(i)] = policy[static_cast<size_t>(pi)];
         minLogit = std::min(minLogit, logits[static_cast<size_t>(i)]);
         maxLogit = std::max(maxLogit, logits[static_cast<size_t>(i)]);

@@ -21,6 +21,8 @@ enum class SearchMode {
     MCTS_EXTENDED
 };
 
+MctsConfig make_mcts_config(SearchMode mode);
+
 struct SearchLimits {
     int time[COLOR_NB]{0, 0};
     int inc[COLOR_NB]{0, 0};

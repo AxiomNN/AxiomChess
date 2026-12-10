@@ -37,11 +37,15 @@ uint64_t make_eval_context(uint64_t generation,
                            float policyTemp,
                            const AtcConfig& atc,
                            const Position& pos,
-                           const std::vector<const Position*>& history) {
+                           const std::vector<const Position*>& history,
+                           int inputFormat,
+                           EncoderTransform transform) {
     uint64_t h = mix64(generation);
     h = mix64(h ^ (useTacticalFilter ? 0x1ULL : 0ULL) ^ (useTacticalPolicyBoost ? 0x2ULL : 0ULL));
     h = mix64(h ^ fbits(policyTemp));
     h = mix64(h ^ static_cast<uint64_t>(pos.rule50_count()));
+    h = mix64(h ^ static_cast<uint64_t>(inputFormat));
+    h = mix64(h ^ static_cast<uint64_t>(transform.bits));
 
     uint8_t repMask = 0;
     const size_t n = std::min<size_t>(7, history.size());
@@ -108,53 +112,6 @@ bool is_repetition_draw(const Position& pos,
 int value_to_cp(double q) {
     double clamped = std::clamp(q, -0.9999, 0.9999);
     return static_cast<int>(400.0 * std::atanh(clamped));
-}
-
-int resolve_to_quiet_pv(Position& pos,
-                        int tacticalPly,
-                        std::deque<StateInfo>& states,
-                        uint64_t& tacticalNodes,
-                        std::vector<Position>* resolvedPositions = nullptr) {
-    ++tacticalNodes;
-    if (pos.rule50_count() >= 100) {
-        return 0;
-    }
-    if (tacticalPly >= MAX_TACTICAL_PLY) {
-        return tactical_static_eval(pos);
-    }
-
-    if (pos.checkers()) {
-        MoveList evasions;
-        generate_moves(pos, evasions, LEGAL);
-        if (evasions.size == 0) {
-            return -29000 + tacticalPly;
-        }
-        Move best = evasions.moves[0];
-        int bestSc = -100000;
-        for (Move m : evasions) {
-            int sc = pos.is_capture(m) ? (see_value(pos, m) + 1000) : see_value(pos, m);
-            if (sc > bestSc) {
-                bestSc = sc;
-                best = m;
-            }
-        }
-        if (resolvedPositions) resolvedPositions->push_back(pos);
-        states.emplace_back();
-        pos.do_move(best, states.back());
-        return -resolve_to_quiet_pv(pos, tacticalPly + 1, states, tacticalNodes, resolvedPositions);
-    }
-
-    TacticalMoveList tmoves;
-    generate_tactical_moves(pos, tmoves, tacticalPly);
-    if (tmoves.size == 0) {
-        return tactical_static_eval(pos);
-    }
-
-    Move topMove = tmoves.moves[0].move;
-    if (resolvedPositions) resolvedPositions->push_back(pos);
-    states.emplace_back();
-    pos.do_move(topMove, states.back());
-    return -resolve_to_quiet_pv(pos, tacticalPly + 1, states, tacticalNodes, resolvedPositions);
 }
 
 namespace {
@@ -448,11 +405,11 @@ void compute_extended_root_tactics(const Position& rootPos,
     const int baseQ = tactical_quiescence(pBase, -30000, 30000, 0, tacticalNodes, nodeBudgetEnd);
 
     const Color us = rootPos.side_to_move();
-    const bool flip = Lc0Encoder::should_flip(rootPos, inputFormat);
+    const EncoderTransform tr = Lc0Encoder::choose_transform(rootPos, inputFormat);
     std::vector<std::pair<float, int>> byPolicy;
     byPolicy.reserve(static_cast<size_t>(n));
     for (int i = 0; i < n; ++i) {
-        const int pi = Lc0Encoder::move_to_policy_index(legal.moves[i], us, flip);
+        const int pi = Lc0Encoder::move_to_policy_index(legal.moves[i], us, tr);
         const float l = (pi >= 0) ? policy[static_cast<size_t>(pi)] : -10.0f;
         byPolicy.emplace_back(l, i);
     }
@@ -535,11 +492,11 @@ float compute_priors_from_policy(const Position& pos,
                                  int inputFormat = 1) {
     outPriors.resize(legal.size);
     Color us = pos.side_to_move();
-    const bool flip = Lc0Encoder::should_flip(pos, inputFormat);
+    const EncoderTransform tr = Lc0Encoder::choose_transform(pos, inputFormat);
 
     for (int i = 0; i < legal.size; ++i) {
         Move m = legal.moves[i];
-        int pIdx = Lc0Encoder::move_to_policy_index(m, us, flip);
+        int pIdx = Lc0Encoder::move_to_policy_index(m, us, tr);
         float l = (pIdx >= 0) ? policy[pIdx] : -10.0f;
         if (!useTacticalPolicyBoost && useTacticalFilter) {
             if (pos.gives_check(m)) l += 0.35f;
@@ -641,9 +598,8 @@ void apply_root_proof_child_bonus(MctsNode* child,
 
     if (pcp >= 28000.0f) {
         const int pv = std::max(0, rootProofCfg->proofPseudoVisits);
-        if (pv > 0) {
-            child->visits += static_cast<uint32_t>(pv);
-            child->totalValue -= static_cast<double>(pv);
+        for (int k = 0; k < pv; ++k) {
+            add_backup(*child, -1.0);
         }
         const float plyDist = std::clamp(29000.0f - pcp, 0.0f, 1000.0f);
         child->proofQBonus = std::max(1.0f, rootProofCfg->proofQBonus) - plyDist * 0.0001f;
@@ -652,11 +608,12 @@ void apply_root_proof_child_bonus(MctsNode* child,
         child->proofQBonus = -std::max(1.0f, rootProofCfg->proofQBonus) + plyDist * 0.0001f;
     } else if (pcp > 250.0f && rootProofCfg->proofPseudoVisits > 0) {
         const int pv = std::min(rootProofCfg->proofPseudoVisits, 2);
-        const double q = std::tanh(pcp / 400.0);
-        child->visits += static_cast<uint32_t>(pv);
-        child->totalValue -= q * static_cast<double>(pv);
+        const double rootQ = std::tanh(pcp / 400.0);
+        for (int k = 0; k < pv; ++k) {
+            add_backup(*child, -rootQ);
+        }
         // Keep non-mate bonus within Q scale so MCTS can still refute false positives.
-        const float rawBonus = 0.0015f * rootProofCfg->proofQBonus * static_cast<float>(q);
+        const float rawBonus = 0.0015f * rootProofCfg->proofQBonus * static_cast<float>(rootQ);
         child->proofQBonus = std::clamp(rawBonus, -0.15f, 0.15f);
     }
 }
@@ -762,11 +719,12 @@ struct PendingLeaf {
 
     // Hybrid NN batch indices
     bool quiet{true};
+
+    // Single-pass Hybrid: policy and value share the same NN output.
+    // Kept as two indices to make the invariant explicit and easy to assert.
     int policyBatchIdx{-1};
     int valueBatchIdx{-1};
-    Position quietPos;
-    std::deque<StateInfo> quietStates;
-    std::vector<Position> resolvedPositions;
+
     uint64_t evalContext{0};
     int qScore{0};
 };
@@ -774,63 +732,110 @@ struct PendingLeaf {
 MctsNode* pick_best_root_child(const MctsNode* root, const MctsConfig& cfg) {
     if (!root || root->children.empty()) return nullptr;
 
-    bool anyProofBonus = false;
-    constexpr float bonusThresh = 0.5f;
-    for (const auto& c : root->children) {
-        if (c->proofQBonus >= bonusThresh) { anyProofBonus = true; break; }
-    }
-    auto rootScore = [&](const MctsNode* c) {
-        const double q = c->visits > 0 ? -c->q() : 0.0;
-        return q + static_cast<double>(c->proofQBonus);
-    };
+    const bool anyProvenWin = std::any_of(
+        root->children.begin(), root->children.end(),
+        [](const auto& c) { return is_proven_win(*c); });
 
-    if (!anyProofBonus && cfg.pureLc0Mode) {
+    // 1) Proven positive mate: adjusted Q decides among visited children.
+    //    Proven losses are skipped while at least one alternative exists.
+    if (anyProvenWin) {
+        MctsNode* best = nullptr;
+        for (const auto& c : root->children) {
+            if (is_proven_loss(*c)) continue;
+            if (!best) {
+                best = c.get();
+                continue;
+            }
+
+            const bool bestVisited = best->visits > 0;
+            const bool candVisited = c->visits > 0;
+
+            if (bestVisited && !candVisited) continue;
+            if (!bestVisited && candVisited) {
+                best = c.get();
+                continue;
+            }
+
+            if (root_adjusted_score(*c) > root_adjusted_score(*best)) {
+                best = c.get();
+            }
+        }
+
+        // Defensive fallback: all children were proven losses.
+        if (!best) best = root->children.front().get();
+        return best;
+    }
+
+    // 2) LC0-pure: LCB with advisory proof evidence included in the centre.
+    if (uses_lc0_policy(cfg)) {
         uint32_t maxVisits = 0;
         for (const auto& c : root->children) {
-            if (c->visits > maxVisits) maxVisits = c->visits;
+            maxVisits = std::max(maxVisits, c->visits);
         }
+
         const uint32_t minVisits = std::max<uint32_t>(
-            2, static_cast<uint32_t>(std::ceil(static_cast<double>(maxVisits) * cfg.lcbMinVisitProportion)));
-        MctsNode* bestLcb = nullptr;
-        double bestLcbVal = -std::numeric_limits<double>::infinity();
+            2,
+            static_cast<uint32_t>(
+                std::ceil(static_cast<double>(maxVisits) * cfg.lcbMinVisitProportion)));
+
+        MctsNode* bestLcbNode = nullptr;
+        double bestLcb = -std::numeric_limits<double>::infinity();
+
         for (const auto& c : root->children) {
             if (c->visits < minVisits) continue;
-            const double q = -c->q();
+            if (is_proven_loss(*c)) continue;
+
+            const double qParent = -c->q();
             const double meanSq = c->totalValueSq / static_cast<double>(c->visits);
-            const double var = std::max(0.0, meanSq - q * q);
-            const double lcb = q - static_cast<double>(cfg.lcbStdevs) * std::sqrt(var / static_cast<double>(c->visits));
-            if (lcb > bestLcbVal ||
-                (lcb == bestLcbVal && bestLcb &&
-                 (c->visits > bestLcb->visits || (c->visits == bestLcb->visits && q > -bestLcb->q())))) {
-                bestLcbVal = lcb;
-                bestLcb = c.get();
+            const double var = std::max(0.0, meanSq - qParent * qParent);
+
+            const double lcb = root_adjusted_score(*c)
+                - static_cast<double>(cfg.lcbStdevs)
+                  * std::sqrt(var / static_cast<double>(c->visits));
+
+            if (!bestLcbNode ||
+                lcb > bestLcb ||
+                (lcb == bestLcb &&
+                 (c->visits > bestLcbNode->visits ||
+                  (c->visits == bestLcbNode->visits &&
+                   root_adjusted_score(*c) > root_adjusted_score(*bestLcbNode))))) {
+                bestLcb = lcb;
+                bestLcbNode = c.get();
             }
         }
-        if (bestLcb) return bestLcb;
+
+        if (bestLcbNode) return bestLcbNode;
     }
 
-    MctsNode* bestChild = root->children[0].get();
+    // 3) ClassicHybrid, or LCB fallback:
+    //    visits remain primary; advisory proof evidence only breaks ties.
+    MctsNode* best = nullptr;
+
     for (const auto& c : root->children) {
-        if (anyProofBonus) {
-            if (bestChild->visits == 0 && c->visits > 0) {
-                bestChild = c.get();
-            } else if ((c->visits > 0 || bestChild->visits == 0) &&
-                       rootScore(c.get()) > rootScore(bestChild)) {
-                bestChild = c.get();
-            }
-        } else {
-            const bool bestMated = bestChild->proofQBonus <= -0.5f;
-            const bool candMated = c->proofQBonus <= -0.5f;
-            if (bestMated && !candMated && c->visits > 0) {
-                bestChild = c.get();
-            } else if (!(!bestMated && candMated) &&
-                       (c->visits > bestChild->visits ||
-                        (c->visits == bestChild->visits && -c->q() > -bestChild->q()))) {
-                bestChild = c.get();
-            }
+        if (!best) {
+            best = c.get();
+            continue;
+        }
+
+        const bool bestMated = is_proven_loss(*best);
+        const bool candMated = is_proven_loss(*c);
+
+        if (bestMated && !candMated && c->visits > 0) {
+            best = c.get();
+            continue;
+        }
+        if (!bestMated && candMated) {
+            continue;
+        }
+
+        if (c->visits > best->visits ||
+            (c->visits == best->visits &&
+             root_adjusted_score(*c) > root_adjusted_score(*best))) {
+            best = c.get();
         }
     }
-    return bestChild;
+
+    return best;
 }
 
 } // namespace
@@ -846,7 +851,7 @@ MctsNode* MctsEngine::select_child(MctsNode* node, const MctsConfig& cfg) const 
 
     double effCpuct = static_cast<double>(cfg.cpuct);
     double fpu = 0.0;
-    if (cfg.pureLc0Mode) {
+    if (uses_lc0_policy(cfg)) {
         double nParent = static_cast<double>(std::max<uint32_t>(1, totalParentVisits));
         effCpuct += static_cast<double>(cfg.cpuctFactor) *
                     std::log((nParent + static_cast<double>(cfg.cpuctBase) + 1.0) / static_cast<double>(cfg.cpuctBase));
@@ -917,10 +922,10 @@ float MctsEngine::expand_root(MctsNode* root,
     policy.fill(-10.0f);
 
     const int inFmt = backend_ ? backend_->required_input_format() : 1;
-    const bool rootFlip = Lc0Encoder::should_flip(rootPos, inFmt);
+    const EncoderTransform rootTr = Lc0Encoder::choose_transform(rootPos, inFmt);
     if (cacheHit) {
         for (uint8_t i = 0; i < ce.numMoves; ++i) {
-            const int pi = Lc0Encoder::move_to_policy_index(Move(ce.moves[i]), rootPos.side_to_move(), rootFlip);
+            const int pi = Lc0Encoder::move_to_policy_index(Move(ce.moves[i]), rootPos.side_to_move(), rootTr);
             if (pi >= 0) policy[static_cast<size_t>(pi)] = std::log(std::max(1e-6f, ce.priors[i]));
         }
     }
@@ -1019,10 +1024,6 @@ void extract_pv_from(const MctsNode* root, std::vector<Move>& pv, const MctsNode
     }
 }
 
-void MctsEngine::extract_pv(const MctsNode* root, std::vector<Move>& pv) const {
-    extract_pv_from(root, pv, nullptr);
-}
-
 Move MctsEngine::search(Position& rootPos,
                          const std::vector<Position>& gameHistory,
                          const MctsConfig& cfg,
@@ -1051,14 +1052,18 @@ Move MctsEngine::search(Position& rootPos,
     std::vector<const Position*> rootHistPtrs;
     rootHistPtrs.reserve(gameHistory.size());
     for (const auto& hp : gameHistory) rootHistPtrs.push_back(&hp);
-    const float policyTemp = cfg.pureLc0Mode ? cfg.policySoftmaxTemp : 1.0f;
+    const float policyTemp = uses_lc0_policy(cfg) ? cfg.policySoftmaxTemp : 1.0f;
+    const int rootInFmt = backend_ ? backend_->required_input_format() : 1;
+    const EncoderTransform rootTr = Lc0Encoder::choose_transform(rootPos, rootInFmt);
     const uint64_t rootContext = make_eval_context(cfg.cacheGeneration,
                                                    cfg.useTacticalFilter,
                                                    cfg.useTacticalPolicyBoost,
                                                    policyTemp,
                                                    cfg.atc,
                                                    rootPos,
-                                                   rootHistPtrs);
+                                                   rootHistPtrs,
+                                                   rootInFmt,
+                                                   rootTr);
 
     std::vector<float> rootAttack;
     std::vector<float> rootProofCp;
@@ -1079,9 +1084,7 @@ Move MctsEngine::search(Position& rootPos,
                                     rootAttack, rootProofCp, cfg.rootProof,
                                     &stopFlag, proofNodes, rootTac, allowExtRoot);
         tacticalNodes.fetch_add(rootTac + proofNodes, std::memory_order_relaxed);
-        root->visits = 1;
-        root->totalValue = rootVal;
-        root->totalValueSq = static_cast<double>(rootVal) * static_cast<double>(rootVal);
+        add_backup(*root, rootVal);
         simulations.store(1, std::memory_order_relaxed);
     }
 
@@ -1241,13 +1244,10 @@ Move MctsEngine::search(Position& rootPos,
                     }
 
                     double backVal = static_cast<double>(leaf.value);
-                    const double backValSq = backVal * backVal;
                     for (int i = static_cast<int>(leaf.path.size()) - 1; i >= 0; --i) {
                         MctsNode* pnode = leaf.path[i];
                         if (pnode->virtualLoss > 0) pnode->virtualLoss -= 1;
-                        pnode->visits += 1;
-                        pnode->totalValue += backVal;
-                        pnode->totalValueSq += backValSq;
+                        add_backup(*pnode, backVal);
                         backVal = -backVal;
                     }
                     node->inFlight = false;
@@ -1290,7 +1290,7 @@ Move MctsEngine::search(Position& rootPos,
                             extract_pv_from(root.get(), curPv, curBest);
                             uint64_t curNodes = simulations.load(std::memory_order_relaxed) +
                                                 tacticalNodes.load(std::memory_order_relaxed);
-                            int curCp = value_to_cp(-curBest->q());
+                            int curCp = value_to_cp(root_adjusted_score(*curBest));
                             int64_t elapsed = std::max<int64_t>(1, elapsedMs);
                             onInfo(curNodes, curCp, curPv, elapsed);
                         }
@@ -1350,7 +1350,7 @@ Move MctsEngine::search(Position& rootPos,
                     }
 
                     if (cur->inFlight) {
-                        if (!cfg.pureLc0Mode) break;
+                        if (!uses_lc0_policy(cfg)) break;
                         if (++collisions > maxCollisions) break;
                         for (MctsNode* p : leaf->path) p->virtualLoss += 1;
                         collisionPaths.push_back(std::move(leaf->path));
@@ -1434,13 +1434,17 @@ Move MctsEngine::search(Position& rootPos,
                 for (size_t i = ghStart; i < ghSize; ++i) histPolicy.push_back(&gameHistory[i]);
                 for (const auto& pp : leaf.pathPositions) histPolicy.push_back(&pp);
 
+                const int inFmt = backend_ ? backend_->required_input_format() : 1;
+                const EncoderTransform tr = Lc0Encoder::choose_transform(leaf.pos, inFmt);
                 leaf.evalContext = make_eval_context(cfg.cacheGeneration,
                                                      cfg.useTacticalFilter,
                                                      cfg.useTacticalPolicyBoost,
                                                      policyTemp,
                                                      cfg.atc,
                                                      leaf.pos,
-                                                     histPolicy);
+                                                     histPolicy,
+                                                     inFmt,
+                                                     tr);
 
                 if (cache_ && cache_->probe({ leaf.pos.key(), leaf.evalContext }, leaf.cached)) {
                     leaf.resolved = true;
@@ -1461,7 +1465,6 @@ Move MctsEngine::search(Position& rootPos,
                         continue;
                     }
                 }
-                const int inFmt = backend_ ? backend_->required_input_format() : 1;
                 leaf.policyBatchIdx = static_cast<int>(nnInputs.size());
                 leaf.valueBatchIdx = leaf.policyBatchIdx;
                 nnInputs.emplace_back();
@@ -1484,7 +1487,7 @@ Move MctsEngine::search(Position& rootPos,
                 queueCv.notify_all();
             }
 
-            if (cfg.pureLc0Mode) {
+            if (uses_lc0_policy(cfg)) {
                 bool hitEarlyStop = false;
                 if (!inflight.leaves.empty()) {
                     hitEarlyStop = finishBatch(inflight);
@@ -1511,7 +1514,7 @@ Move MctsEngine::search(Position& rootPos,
     MctsNode* bestChild = pick_best_root_child(root.get(), cfg);
 
     outNodes = root->visits + tacticalNodes.load();
-    outScoreCp = value_to_cp(-bestChild->q());
+    outScoreCp = value_to_cp(root_adjusted_score(*bestChild));
     extract_pv_from(root.get(), outPv, bestChild);
     Move bestMove = bestChild->move;
     if (inOutRoot) *inOutRoot = std::move(root);
