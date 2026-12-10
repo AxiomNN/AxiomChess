@@ -96,8 +96,10 @@ int value_to_cp(float v) {
 // Batched, history-aware NN evaluator for proof leaves.
 class BatchedNnEvaluator {
 public:
-    explicit BatchedNnEvaluator(INeuralBackend* backend, size_t maxBatch = 64)
-        : backend_(backend), maxBatch_(maxBatch) {
+    explicit BatchedNnEvaluator(INeuralBackend* backend,
+                                size_t maxBatch = 64,
+                                std::atomic<uint64_t>* nnEvalCounter = nullptr)
+        : backend_(backend), maxBatch_(maxBatch), nnEvalCounter_(nnEvalCounter) {
         worker_ = std::thread([this]() { loop(); });
     }
 
@@ -166,6 +168,7 @@ private:
             try {
                 backend_->evaluate_batch(inputs, dummyPtrs, outputs);
                 if (outputs.size() < inputs.size()) outputs.resize(inputs.size());
+                if (nnEvalCounter_) nnEvalCounter_->fetch_add(outputs.size(), std::memory_order_relaxed);
             } catch (...) {
                 err = std::current_exception();
             }
@@ -182,6 +185,7 @@ private:
 
     INeuralBackend* backend_{nullptr};
     size_t maxBatch_{64};
+    std::atomic<uint64_t>* nnEvalCounter_{nullptr};
     std::mutex mutex_;
     std::condition_variable cv_;
     std::deque<std::unique_ptr<Job>> jobs_;
@@ -510,7 +514,7 @@ void run_proof(const Position& pos,
     };
 
     if (cfg.useNnEval && cfg.backend) {
-        BatchedNnEvaluator evaluator(cfg.backend, 64);
+        BatchedNnEvaluator evaluator(cfg.backend, 64, cfg.nnEvalCounter);
         const int threads = std::clamp(cfg.proofThreads, 1, 8);
         std::vector<std::thread> pool;
         pool.reserve(static_cast<size_t>(threads));

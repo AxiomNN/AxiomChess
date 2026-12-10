@@ -26,6 +26,7 @@ struct Config {
     float proofQBonus{1.00f};   // persistent parent-perspective Q bonus
     bool useNnEval{true};       // NN value at proof leaves when backend is present
     INeuralBackend* backend{nullptr};
+    std::atomic<uint64_t>* nnEvalCounter{nullptr};
     bool debug{false};
 };
 

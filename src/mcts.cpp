@@ -970,6 +970,7 @@ float MctsEngine::expand_root(MctsNode* root,
     std::vector<NNOutput> outputs;
     Lc0Encoder::encode_position(rootPos, histPtrs, inputs[0], inFmt);
     backend_->evaluate_batch(inputs, posPtrs, outputs);
+    if (rootProofCfg.nnEvalCounter) rootProofCfg.nnEvalCounter->fetch_add(1, std::memory_order_relaxed);
 
     if (rootProofCfg.enabled && !rootAttack.empty()) {
         auto candidates = RootTactics::select_candidates(rootPos, legal, outputs[0].policy,
@@ -1024,42 +1025,64 @@ void extract_pv_from(const MctsNode* root, std::vector<Move>& pv, const MctsNode
     }
 }
 
+void sanitize_tree(MctsNode& n) {
+    n.virtualLoss = 0;
+    n.inFlight = false;
+    for (auto& c : n.children) {
+        if (c) sanitize_tree(*c);
+    }
+}
+
 Move MctsEngine::search(Position& rootPos,
-                         const std::vector<Position>& gameHistory,
-                         const MctsConfig& cfg,
-                         std::atomic<bool>& stopFlag,
-                         uint64_t& outNodes,
-                         int& outScoreCp,
-                         std::vector<Move>& outPv,
-                         const InfoCallback& onInfo,
-                         std::unique_ptr<MctsNode>* inOutRoot) {
+                        const std::vector<Position>& gameHistory,
+                        const MctsConfig& cfg,
+                        std::atomic<bool>& stopFlag,
+                        uint64_t& outNodes,
+                        int& outScoreCp,
+                        std::vector<Move>& outPv,
+                        const InfoCallback& onInfo,
+                        std::unique_ptr<MctsNode>* inOutRoot,
+                        MctsSearchStats* outStats) {
+    MctsConfig cfgLocal = cfg;
     std::unique_ptr<MctsNode> root;
     bool hadReusedTree = false;
     if (inOutRoot && *inOutRoot && (*inOutRoot)->expanded) {
         root = std::move(*inOutRoot);
+        sanitize_tree(*root);
         root->move = Move::none();
-        root->inFlight = false;
-        root->virtualLoss = 0;
         hadReusedTree = (root->visits >= 256);
     } else {
         root = std::make_unique<MctsNode>();
     }
 
     std::atomic<uint64_t> tacticalNodes{0};
+    std::atomic<uint64_t> proofNodes{0};
     std::atomic<uint64_t> simulations{0};
+    std::atomic<uint64_t> nnEvaluations{0};
+    cfgLocal.nnEvalCounter = &nnEvaluations;
+    cfgLocal.rootProof.nnEvalCounter = &nnEvaluations;
     auto startTime = std::chrono::steady_clock::now();
+
+    auto stats_snapshot = [&]() -> MctsSearchStats {
+        MctsSearchStats s;
+        s.simulations = simulations.load(std::memory_order_relaxed);
+        s.tacticalNodes = tacticalNodes.load(std::memory_order_relaxed);
+        s.proofNodes = proofNodes.load(std::memory_order_relaxed);
+        s.nnEvaluations = nnEvaluations.load(std::memory_order_relaxed);
+        return s;
+    };
 
     std::vector<const Position*> rootHistPtrs;
     rootHistPtrs.reserve(gameHistory.size());
     for (const auto& hp : gameHistory) rootHistPtrs.push_back(&hp);
-    const float policyTemp = uses_lc0_policy(cfg) ? cfg.policySoftmaxTemp : 1.0f;
+    const float policyTemp = uses_lc0_policy(cfgLocal) ? cfgLocal.policySoftmaxTemp : 1.0f;
     const int rootInFmt = backend_ ? backend_->required_input_format() : 1;
     const EncoderTransform rootTr = Lc0Encoder::choose_transform(rootPos, rootInFmt);
-    const uint64_t rootContext = make_eval_context(cfg.cacheGeneration,
-                                                   cfg.useTacticalFilter,
-                                                   cfg.useTacticalPolicyBoost,
+    const uint64_t rootContext = make_eval_context(cfgLocal.cacheGeneration,
+                                                   cfgLocal.useTacticalFilter,
+                                                   cfgLocal.useTacticalPolicyBoost,
                                                    policyTemp,
-                                                   cfg.atc,
+                                                   cfgLocal.atc,
                                                    rootPos,
                                                    rootHistPtrs,
                                                    rootInFmt,
@@ -1067,31 +1090,46 @@ Move MctsEngine::search(Position& rootPos,
 
     std::vector<float> rootAttack;
     std::vector<float> rootProofCp;
-    uint64_t proofNodes = 0;
-    if (!root->expanded && cfg.rootProof.enabled) {
+    uint64_t rootProofNodes = 0;
+    if (!root->expanded && (cfgLocal.rootProof.enabled || cfgLocal.rootProofAuto)) {
         MoveList rootLegal;
         generate_moves(rootPos, rootLegal, LEGAL);
         RootTactics::compute_attack(rootPos, rootLegal, rootAttack);
         rootProofCp.assign(static_cast<size_t>(rootLegal.size), 0.0f);
+
+        if (cfgLocal.rootProofAuto) {
+            float maxAttack = 0.0f;
+            int negSee = 0;
+            for (int i = 0; i < rootLegal.size; ++i) {
+                maxAttack = std::max(maxAttack, rootAttack[static_cast<size_t>(i)]);
+                if (see_value(rootPos, rootLegal.moves[i]) < 0) ++negSee;
+            }
+            cfgLocal.rootProof.enabled =
+                should_auto_enable_root_proof(maxAttack, negSee);
+        }
     }
 
     if (!root->expanded) {
         uint64_t rootTac = 0;
-        const bool allowExtRoot = !(cfg.hasTimeLimit && cfg.timeLimitMs < 80);
+        const bool allowExtRoot = !(cfgLocal.hasTimeLimit && cfgLocal.timeLimitMs < 80);
         float rootVal = expand_root(root.get(), rootPos, gameHistory,
-                                    cfg.useTacticalFilter, cfg.useTacticalPolicyBoost,
-                                    cfg.atc, policyTemp, rootContext,
-                                    rootAttack, rootProofCp, cfg.rootProof,
-                                    &stopFlag, proofNodes, rootTac, allowExtRoot);
-        tacticalNodes.fetch_add(rootTac + proofNodes, std::memory_order_relaxed);
+                                    cfgLocal.useTacticalFilter, cfgLocal.useTacticalPolicyBoost,
+                                    cfgLocal.atc, policyTemp, rootContext,
+                                    rootAttack, rootProofCp, cfgLocal.rootProof,
+                                    &stopFlag, rootProofNodes, rootTac, allowExtRoot);
+        tacticalNodes.fetch_add(rootTac, std::memory_order_relaxed);
+        proofNodes.store(rootProofNodes, std::memory_order_relaxed);
         add_backup(*root, rootVal);
         simulations.store(1, std::memory_order_relaxed);
     }
 
     if (root->children.empty()) {
-        outNodes = simulations.load() + tacticalNodes.load();
+        outNodes = simulations.load(std::memory_order_relaxed)
+                 + tacticalNodes.load(std::memory_order_relaxed)
+                 + proofNodes.load(std::memory_order_relaxed);
         outScoreCp = value_to_cp(root->q());
         outPv.clear();
+        if (outStats) *outStats = stats_snapshot();
         if (inOutRoot) *inOutRoot = std::move(root);
         return Move::none();
     }
@@ -1152,6 +1190,7 @@ Move MctsEngine::search(Position& rootPos,
             try {
                 backend_->evaluate_batch(allInputs, allPtrs, allOut);
                 if (allOut.size() < total) allOut.resize(total);
+                nnEvaluations.fetch_add(allOut.size(), std::memory_order_relaxed);
             } catch (...) {
                 error = std::current_exception();
             }
@@ -1288,11 +1327,12 @@ Move MctsEngine::search(Position& rootPos,
                             MctsNode* curBest = pick_best_root_child(root.get(), cfg);
                             std::vector<Move> curPv;
                             extract_pv_from(root.get(), curPv, curBest);
-                            uint64_t curNodes = simulations.load(std::memory_order_relaxed) +
-                                                tacticalNodes.load(std::memory_order_relaxed);
+                            uint64_t curNodes = simulations.load(std::memory_order_relaxed)
+                                              + tacticalNodes.load(std::memory_order_relaxed)
+                                              + proofNodes.load(std::memory_order_relaxed);
                             int curCp = value_to_cp(root_adjusted_score(*curBest));
                             int64_t elapsed = std::max<int64_t>(1, elapsedMs);
-                            onInfo(curNodes, curCp, curPv, elapsed);
+                            onInfo(curNodes, curCp, curPv, elapsed, stats_snapshot());
                         }
                     }
                 }
@@ -1513,10 +1553,13 @@ Move MctsEngine::search(Position& rootPos,
 
     MctsNode* bestChild = pick_best_root_child(root.get(), cfg);
 
-    outNodes = root->visits + tacticalNodes.load();
+    outNodes = root->visits
+             + tacticalNodes.load(std::memory_order_relaxed)
+             + proofNodes.load(std::memory_order_relaxed);
     outScoreCp = value_to_cp(root_adjusted_score(*bestChild));
     extract_pv_from(root.get(), outPv, bestChild);
     Move bestMove = bestChild->move;
+    if (outStats) *outStats = stats_snapshot();
     if (inOutRoot) *inOutRoot = std::move(root);
     return bestMove;
 }

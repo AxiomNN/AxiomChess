@@ -127,6 +127,9 @@ void UciEngine::handle_setoption(std::istringstream& is) {
         Syzygy::init(value);
     } else if (name == "Backend") {
         searcher_.set_backend(value);
+    } else if (name == "InputFormat") {
+        if (value == "auto") searcher_.set_input_format(0);
+        else searcher_.set_input_format(std::stoi(value));
     } else if (name == "SearchMode") {
         if (value == "mcts") searcher_.set_search_mode(SearchMode::MCTS);
         else if (value == "mcts_extended") searcher_.set_search_mode(SearchMode::MCTS_EXTENDED);
@@ -156,8 +159,9 @@ void UciEngine::handle_setoption(std::istringstream& is) {
         rootCfg_.useNnEval = !(value == "off" || value == "0" || value == "false");
         searcher_.set_root_proof_config(rootCfg_);
     } else if (name == "RootProof") {
-        rootCfg_.enabled = !(value == "off" || value == "0" || value == "false");
-        searcher_.set_root_proof_config(rootCfg_);
+        if (value == "auto")      searcher_.set_root_proof_mode(RootProofMode::Auto);
+        else if (value == "on")   searcher_.set_root_proof_mode(RootProofMode::On);
+        else                      searcher_.set_root_proof_mode(RootProofMode::Off);
     } else if (name == "RootProofDepth") {
         rootCfg_.depth = std::clamp(std::stoi(value), 0, 16);
         searcher_.set_root_proof_config(rootCfg_);
@@ -185,6 +189,8 @@ void UciEngine::handle_setoption(std::istringstream& is) {
     } else if (name == "RootProofDebug") {
         rootCfg_.debug = !(value == "off" || value == "0" || value == "false");
         searcher_.set_root_proof_config(rootCfg_);
+    } else if (name == "TreeReuse") {
+        searcher_.set_tree_reuse(!(value == "off" || value == "0" || value == "false"));
     } else {
         struct AtcFloatParam {
             const char* name;
@@ -227,6 +233,7 @@ void UciEngine::loop() {
                       << "option name WeightsFile type string default \n"
                       << "option name SyzygyPath type string default \n"
                       << "option name Backend type combo default cuda var cuda var cpu var directml var heuristic\n"
+                      << "option name InputFormat type combo default auto var auto var 1 var 2 var 3 var 4 var 5\n"
                       << "option name SearchMode type combo default hybrid_mcts var hybrid_mcts var mcts var mcts_extended\n"
                       << "option name Atc_MaxReplies type spin default 8 min 1 max 16\n"
                       << "option name Atc_AlphaPolicy type spin default 30 min 0 max 200\n"
@@ -237,7 +244,7 @@ void UciEngine::loop() {
                       << "option name Atc_KappaMax type spin default 20 min 0 max 35\n"
                       << "option name Atc_TauOrCp type spin default 150 min 20 max 400\n"
                       << "option name HybridQWeight type spin default 35 min 0 max 35\n"
-                      << "option name RootProof type combo default on var on var off\n"
+                      << "option name RootProof type combo default auto var auto var on var off\n"
                       << "option name RootProofThreads type spin default 4 min 1 max 8\n"
                       << "option name RootProofNnEval type combo default on var on var off\n"
                       << "option name RootProofDepth type spin default 12 min 0 max 16\n"
@@ -249,6 +256,7 @@ void UciEngine::loop() {
                       << "option name RootProofPseudoVisits type spin default 20 min 0 max 200\n"
                       << "option name RootProofFloor type spin default 400 min 0 max 800\n"
                       << "option name RootProofDebug type combo default off var off var on\n"
+                      << "option name TreeReuse type combo default on var on var off\n"
                       << "uciok" << std::endl;
         } else if (cmd == "isready") {
             std::cout << "readyok" << std::endl;

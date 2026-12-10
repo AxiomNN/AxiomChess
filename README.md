@@ -20,11 +20,11 @@ While AxiomChess shares LC0's neural network ecosystem and PUCT/MCTS foundations
      - **6-ply Multi-Ply Root Tactical Prover** (`tactical_quiescence`) over captures, checks, promotions, tempo threats, and top NN candidate moves to catch forced mates and tactical blunders at the root.
      - **Entropy-Gated Leaf ATC (`apply_atc`)**: refines leaf priors and values only when clear tactical evidence exists (`replyConf >= 0.30`), preserving positional sacrifices judged sound by the neural network.
 3. **`hybrid_mcts` — Neural MCTS + Parallel Alpha-Beta `RootProof`**
-   - Pairs neural MCTS with a parallel **Iterative-Deepening Alpha-Beta `RootProof`** search (up to depth 8–12, CPU or batched NN leaf evaluation) to uncover deep combinations and attacking sacrifices.
+   - Shares the same LC0-pure PUCT selection/pipelining base (FPU, dynamic `cpuct(N)`, LCB, collision-tolerant batching) and pairs it with a parallel **Iterative-Deepening Alpha-Beta `RootProof`** search (up to depth 8–12, CPU or batched NN leaf evaluation) to uncover deep combinations and attacking sacrifices.
    - Evaluates non-quiet MCTS leaves with `tactical_quiescence` for mate detection and confidence-gated value blending (`HybridQWeight`) on a **single GPU forward pass**, with persistent `proofQBonus` for proven mates; advisory non-mate proof evidence is folded into LCB/tie-break scores and into the reported `score cp`.
 4. **Custom Dual GPU Pipeline**
    - **Native CUDA FP16 Backend** (`cublasGemmEx`, pinned host memory, async CUDA streams, and **CUDA Graphs** per batch size) with zero external runtime dependencies for Classical ResNets, SE-ResNets (ReLU/Mish), and **T79 Attention Policy Heads** (`SELU` embedding + scaled dot-product attention).
-   - **ONNX Runtime CUDA Auto-Routing**: automatically converts non-native `.pb`/`.pb.gz` networks (T60/T70/T75, T80/T82, **BT2/BT3/BT4** Transformers) via `lc0 leela2onnx` (cached on disk) and runs them on **ONNX-CUDA** (FP32 and FP16).
+   - **ONNX Runtime CUDA Auto-Routing**: automatically converts non-native `.pb`/`.pb.gz` networks (T60/T70/T75, T80/T82, **BT2/BT3/BT4** Transformers) via `lc0 leela2onnx` (cached on disk) and runs them on **ONNX-CUDA** (FP32 and FP16). With `InputFormat=auto`, `.pb`/`.pb.gz` uses the protobuf header format and `.onnx` defaults to `1` (set `InputFormat=5` explicitly for canonical T82/BT3 `.onnx` models; the active `InputFormat` is always printed in `info string` at load time).
 
 ---
 

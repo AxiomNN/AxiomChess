@@ -156,13 +156,8 @@ constexpr int PassedBonus[8] = { 0, 8, 15, 25, 42, 70, 115, 0 };
 MctsConfig make_mcts_config(SearchMode mode) {
     MctsConfig cfg;
 
-    cfg.selectionPolicy = (mode == SearchMode::HYBRID_MCTS)
-                        ? SelectionPolicy::ClassicHybrid
-                        : SelectionPolicy::Lc0Pure;
-
-    cfg.cpuct = (cfg.selectionPolicy == SelectionPolicy::Lc0Pure)
-              ? 1.745f
-              : 1.75f;
+    cfg.selectionPolicy = SelectionPolicy::Lc0Pure;
+    cfg.cpuct = 1.745f;
 
     cfg.useTacticalFilter = (mode == SearchMode::HYBRID_MCTS);
     cfg.useTacticalPolicyBoost = (mode == SearchMode::MCTS_EXTENDED);
@@ -172,7 +167,7 @@ MctsConfig make_mcts_config(SearchMode mode) {
 }
 
 Searcher::Searcher() {
-    backend_ = create_neural_backend("", backendPref_);
+    backend_ = create_neural_backend("", backendPref_, inputFormatOverride_);
 }
 
 Searcher::~Searcher() {
@@ -182,7 +177,7 @@ Searcher::~Searcher() {
 void Searcher::set_weights_file(const std::string& path) {
     stop();
     weightsPath_ = path;
-    backend_ = create_neural_backend(weightsPath_, backendPref_);
+    backend_ = create_neural_backend(weightsPath_, backendPref_, inputFormatOverride_);
     ++cacheGeneration_;
     nnCache_.clear();
     cachedTree_.reset();
@@ -219,10 +214,27 @@ void Searcher::set_root_proof_config(const RootTactics::Config& cfg) {
     clear_cache();
 }
 
+void Searcher::set_root_proof_mode(RootProofMode mode) {
+    stop();
+    rootProofMode_ = mode;
+    ++cacheGeneration_;
+    clear_cache();
+}
+
+void Searcher::set_input_format(int fmt) {
+    stop();
+    inputFormatOverride_ = fmt;
+    ++cacheGeneration_;
+    backend_ = create_neural_backend(weightsPath_, backendPref_, inputFormatOverride_);
+    nnCache_.clear();
+    cachedTree_.reset();
+    hasCachedRoot_ = false;
+}
+
 void Searcher::set_backend(const std::string& backend) {
     stop();
     backendPref_ = backend;
-    backend_ = create_neural_backend(weightsPath_, backendPref_);
+    backend_ = create_neural_backend(weightsPath_, backendPref_, inputFormatOverride_);
     ++cacheGeneration_;
     nnCache_.clear();
     cachedTree_.reset();
@@ -411,11 +423,28 @@ void Searcher::search_worker(Position pos, std::vector<StateInfo> history, std::
         cfg.rootProof.backend = backend_.get();
         // The root sacrificial proofer targets hybrid_mcts. Pure modes keep
         // their existing NN-only behavior for clean A/B comparisons.
-        if (mode_ != SearchMode::HYBRID_MCTS) cfg.rootProof.enabled = false;
-        if (cfg.rootProof.enabled && hasTimeLimit_) {
-            cfg.rootProof.maxMs = std::min(cfg.rootProof.maxMs,
-                                           std::max(10, allocatedMs_ / 10));
-            if (allocatedMs_ < 100) cfg.rootProof.enabled = false;
+        if (mode_ != SearchMode::HYBRID_MCTS || rootProofMode_ == RootProofMode::Off) {
+            cfg.rootProof.enabled = false;
+            cfg.rootProofAuto = false;
+        } else {
+            cfg.rootProofAuto = (rootProofMode_ == RootProofMode::Auto);
+            cfg.rootProof.enabled = true;
+            if (cfg.rootProofAuto) {
+                cfg.rootProof.candidates = std::min(cfg.rootProof.candidates, 16);
+                cfg.rootProof.depth = std::min(cfg.rootProof.depth, 8);
+                if (hasTimeLimit_) {
+                    cfg.rootProof.maxMs = std::min(cfg.rootProof.maxMs,
+                                                   std::max(10, allocatedMs_ / 20));
+                    if (allocatedMs_ < 100) {
+                        cfg.rootProof.enabled = false;
+                        cfg.rootProofAuto = false;
+                    }
+                }
+            } else if (hasTimeLimit_) {
+                cfg.rootProof.maxMs = std::min(cfg.rootProof.maxMs,
+                                               std::max(10, allocatedMs_ / 10));
+                if (allocatedMs_ < 100) cfg.rootProof.enabled = false;
+            }
         }
         cfg.hybridQWeight = (mode_ == SearchMode::HYBRID_MCTS) ? hybridQWeight_ : 0.0f;
         cfg.nodeLimit = limits.nodes;
@@ -430,7 +459,11 @@ void Searcher::search_worker(Position pos, std::vector<StateInfo> history, std::
         cfg.timeLimitMs = allocatedMs_;
         cfg.enableEarlyStop = (hasTimeLimit_ && limits.nodes == 0 && limits.movetime == 0 && !limits.infinite);
 
-        auto printInfo = [](uint64_t n, int cp, const std::vector<Move>& pvLine, int64_t elapsedMs) {
+        auto printInfo = [](uint64_t n,
+                            int cp,
+                            const std::vector<Move>& pvLine,
+                            int64_t elapsedMs,
+                            const axiom::MctsSearchStats& st) {
             uint64_t nps = (n * 1000ULL) / static_cast<uint64_t>(std::max<int64_t>(1, elapsedMs));
             std::cout << "info depth " << std::max<size_t>(1, pvLine.size())
                       << " score cp " << cp
@@ -442,13 +475,20 @@ void Searcher::search_worker(Position pos, std::vector<StateInfo> history, std::
                 std::cout << ' ' << m.to_uci();
             }
             std::cout << std::endl;
+
+            std::cout << "info string stats"
+                      << " sim=" << st.simulations
+                      << " qnodes=" << st.tacticalNodes
+                      << " proof=" << st.proofNodes
+                      << " nn=" << st.nnEvaluations
+                      << std::endl;
         };
 
         // Tree Reuse: check if target position matches cached root (0, 1, or 2 plies deep).
         // Skip tree reuse when RootProof is active so each root gets fresh tactical
         // proof priors without inheriting stale shallow-leaf Q biases.
         std::unique_ptr<MctsNode> reusedRoot;
-        if (!cfg.rootProof.enabled && hasCachedRoot_ && cachedTree_ && cachedTree_->expanded &&
+        if (!cfg.rootProof.enabled && treeReuse_ && hasCachedRoot_ && cachedTree_ && cachedTree_->expanded &&
             !cachedTree_->isTerminal && !cachedTree_->children.empty()) {
             Key targetKey = pos.key();
             if (cachedRootPos_.key() == targetKey) {
@@ -486,7 +526,9 @@ void Searcher::search_worker(Position pos, std::vector<StateInfo> history, std::
         uint64_t mctsNodes = 0;
         int scoreCp = 0;
         std::vector<Move> pv;
-        bestMove = mcts.search(pos, posHistory, cfg, stopFlag_, mctsNodes, scoreCp, pv, printInfo, &reusedRoot);
+        axiom::MctsSearchStats mctsStats;
+        bestMove = mcts.search(pos, posHistory, cfg, stopFlag_, mctsNodes, scoreCp, pv,
+                               printInfo, &reusedRoot, &mctsStats);
         if (!pos.is_legal(bestMove)) {
             std::cout << "info string WARNING invalid move from search (" << bestMove.to_uci()
                       << "), falling back to legal root move" << std::endl;
@@ -504,7 +546,7 @@ void Searcher::search_worker(Position pos, std::vector<StateInfo> history, std::
 
         auto elapsed = std::max<int64_t>(1, std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - startTime_).count());
-        printInfo(mctsNodes, scoreCp, pv, elapsed);
+        printInfo(mctsNodes, scoreCp, pv, elapsed, mctsStats);
 
     std::cout << "bestmove " << bestMove.to_uci() << std::endl;
     searching_.store(false, std::memory_order_relaxed);

@@ -21,6 +21,12 @@ enum class SearchMode {
     MCTS_EXTENDED
 };
 
+enum class RootProofMode {
+    Auto,
+    On,
+    Off
+};
+
 MctsConfig make_mcts_config(SearchMode mode);
 
 struct SearchLimits {
@@ -40,10 +46,13 @@ public:
 
     void set_weights_file(const std::string& path);
     void set_backend(const std::string& backend);
+    void set_input_format(int fmt);
     void set_search_mode(SearchMode mode);
     void set_atc_config(const AtcConfig& cfg);
     void set_hybrid_q_weight(float w);
     void set_root_proof_config(const RootTactics::Config& cfg);
+    void set_root_proof_mode(RootProofMode mode);
+    void set_tree_reuse(bool enabled) { treeReuse_ = enabled; }
     void set_move_overhead(int ms) { moveOverheadMs_ = std::clamp(ms, 0, 1000); }
     void set_threads(int threads) { threads_ = std::max(1, threads); }
     void set_hash_size(int mb);
@@ -74,10 +83,13 @@ private:
     AtcConfig atcCfg_{};
     float hybridQWeight_{0.35f};
     RootTactics::Config rootProofCfg_{};
+    RootProofMode rootProofMode_{RootProofMode::Auto};
     std::string weightsPath_;
     std::string backendPref_{"cuda"};
+    int inputFormatOverride_{0}; // 0 = auto
     int threads_{4};
     int moveOverheadMs_{50};
+    bool treeReuse_{true};
     uint64_t cacheGeneration_{0};
 
     std::chrono::steady_clock::time_point startTime_;

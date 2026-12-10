@@ -36,6 +36,7 @@ public:
 };
 
 std::unique_ptr<INeuralBackend> create_neural_backend(const std::string& weightsPath,
-                                                      const std::string& backendPref = "cuda");
+                                                      const std::string& backendPref = "cuda",
+                                                      int inputFormatOverride = 0);
 
 } // namespace axiom

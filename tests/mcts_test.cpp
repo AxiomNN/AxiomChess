@@ -53,8 +53,22 @@ int main() {
               lc0.selectionPolicy == axiom::SelectionPolicy::Lc0Pure);
         check("MCTS_EXTENDED uses Lc0Pure policy",
               ext.selectionPolicy == axiom::SelectionPolicy::Lc0Pure);
-        check("HYBRID_MCTS uses ClassicHybrid policy",
-              hyb.selectionPolicy == axiom::SelectionPolicy::ClassicHybrid);
+        check("HYBRID_MCTS uses Lc0Pure policy",
+              hyb.selectionPolicy == axiom::SelectionPolicy::Lc0Pure);
+
+        check("MCTS has no tactical correction",
+              !lc0.useTacticalFilter && !lc0.useTacticalPolicyBoost);
+        check("MCTS_EXTENDED enables ATC only",
+              !ext.useTacticalFilter && ext.useTacticalPolicyBoost);
+        check("HYBRID_MCTS enables tactical filter only",
+              hyb.useTacticalFilter && !hyb.useTacticalPolicyBoost);
+
+        check("RootProof auto enables on strong quiet attack",
+              axiom::should_auto_enable_root_proof(0.50f, 0));
+        check("RootProof auto enables on negative SEE with real attack",
+              axiom::should_auto_enable_root_proof(0.32f, 1));
+        check("RootProof auto stays off on moderate no-sacrifice positions",
+              !axiom::should_auto_enable_root_proof(0.20f, 3));
     }
 
     {

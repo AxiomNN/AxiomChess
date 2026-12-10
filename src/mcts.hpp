@@ -48,13 +48,14 @@ struct MctsConfig {
     // Weight of the quiescence certificate in hybrid_mcts value fusion.
     float hybridQWeight{0.35f};
     RootTactics::Config rootProof{};
+    bool rootProofAuto{false};
+    std::atomic<uint64_t>* nnEvalCounter{nullptr};
 
-    // Selection policy:
-    // - Lc0Pure enables FPU, logarithmic cpuct(N), LCB and collision-tolerant
-    //   batching. It is used by MCTS and MCTS_EXTENDED.
-    // - ClassicHybrid keeps visit-count selection; advisory proof bonuses are
-    //   used only in tie-breaks and in the reported score.
-    SelectionPolicy selectionPolicy{SelectionPolicy::ClassicHybrid};
+    // All production search modes share the Lc0Pure selection policy:
+    // FPU, logarithmic cpuct(N), LCB and collision-tolerant pipelining.
+    // ClassicHybrid remains only as a diagnostic fallback for A/B experiments
+    // and for direct MctsConfig users.
+    SelectionPolicy selectionPolicy{SelectionPolicy::Lc0Pure};
     float cpuctBase{38739.0f};
     float cpuctFactor{3.894f};
     float fpuValue{0.33f};
@@ -105,11 +106,29 @@ inline void add_backup(MctsNode& n, double childValue) {
     n.totalValueSq += childValue * childValue;
 }
 
+// Auto mode enables the root proofer only under real attacking tension.
+// Quiet preparatory moves can still qualify via a strong attack potential.
+inline bool should_auto_enable_root_proof(float maxAttack, int negSee) {
+    return maxAttack >= 0.30f &&
+           (negSee >= 1 || maxAttack >= 0.45f);
+}
+
+struct MctsSearchStats {
+    uint64_t simulations{0};
+    uint64_t tacticalNodes{0};
+    uint64_t proofNodes{0};
+    uint64_t nnEvaluations{0};
+};
+
 class MctsEngine {
 public:
     explicit MctsEngine(std::shared_ptr<INeuralBackend> backend, NNCache* cache = nullptr);
 
-    using InfoCallback = std::function<void(uint64_t nodes, int scoreCp, const std::vector<Move>& pv, int64_t elapsedMs)>;
+    using InfoCallback = std::function<void(uint64_t nodes,
+                                            int scoreCp,
+                                            const std::vector<Move>& pv,
+                                            int64_t elapsedMs,
+                                            const MctsSearchStats& stats)>;
 
     Move search(Position& rootPos,
                 const std::vector<Position>& gameHistory,
@@ -119,7 +138,8 @@ public:
                 int& outScoreCp,
                 std::vector<Move>& outPv,
                 const InfoCallback& onInfo = nullptr,
-                std::unique_ptr<MctsNode>* inOutRoot = nullptr);
+                std::unique_ptr<MctsNode>* inOutRoot = nullptr,
+                MctsSearchStats* outStats = nullptr);
 
 private:
     MctsNode* select_child(MctsNode* node, const MctsConfig& cfg) const;

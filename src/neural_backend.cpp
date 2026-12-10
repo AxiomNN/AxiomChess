@@ -43,16 +43,10 @@ constexpr int CenterBonus[64] = {
      0,  0,  0,  0,  0,  0,  0,  0
 };
 
-int infer_onnx_input_format(const std::string& path, int fallbackFmt) {
-    if (fallbackFmt > 1) return fallbackFmt;
-    std::string lower = path;
-    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
-    if (lower.find("bt2") != std::string::npos || lower.find("bt3") != std::string::npos ||
-        lower.find("bt4") != std::string::npos || lower.find("t82") != std::string::npos ||
-        lower.find("t81") != std::string::npos || lower.find("canon") != std::string::npos) {
-        return 5;
-    }
-    return fallbackFmt;
+int resolve_input_format(int requested, int fallback) {
+    if (requested >= 1 && requested <= 5) return requested;
+    if (requested == 132 || requested == 133) return requested;
+    return fallback > 0 ? fallback : 1;
 }
 
 #ifdef _WIN32
@@ -226,7 +220,10 @@ public:
             session_ = std::make_unique<Ort::Session>(env_, path.c_str(), cpuOpts);
 #endif
         }
-        std::cout << "info string Loaded ONNX weights (" << activeProvider_ << "): " << path << std::endl;
+        std::cout << "info string Loaded ONNX weights ("
+                  << activeProvider_
+                  << ", InputFormat=" << inputFormat_
+                  << "): " << path << std::endl;
         return true;
     }
 
@@ -338,7 +335,8 @@ private:
 #endif
 
 std::unique_ptr<INeuralBackend> create_neural_backend(const std::string& weightsPath,
-                                                      const std::string& backendPref) {
+                                                      const std::string& backendPref,
+                                                      int inputFormatOverride) {
     if (!weightsPath.empty() && backendPref != "heuristic") {
         bool isOnnx = weightsPath.size() >= 5 &&
                       weightsPath.substr(weightsPath.size() - 5) == ".onnx";
@@ -402,7 +400,7 @@ std::unique_ptr<INeuralBackend> create_neural_backend(const std::string& weights
 #endif
                 }
                 if (std::filesystem::exists(cachedOnnx, ec)) {
-                    const int fmt = infer_onnx_input_format(weightsPath, net.inputFormat);
+                    const int fmt = resolve_input_format(inputFormatOverride, net.inputFormat);
                     auto onnx = std::make_unique<OnnxNeuralBackend>(backendPref, fmt);
                     if (onnx->load_weights(cachedOnnx)) {
                         return onnx;
@@ -415,7 +413,7 @@ std::unique_ptr<INeuralBackend> create_neural_backend(const std::string& weights
             }
         } else {
 #ifdef AXIOM_USE_ONNXRUNTIME
-            const int fmt = infer_onnx_input_format(weightsPath, 1);
+            const int fmt = resolve_input_format(inputFormatOverride, 1);
             auto onnx = std::make_unique<OnnxNeuralBackend>(backendPref, fmt);
             if (onnx->load_weights(weightsPath)) {
                 return onnx;
