@@ -135,10 +135,15 @@ RootProofFloor=50
 Based on SPRT benchmarks (`t1-256x10-distilled`, `791556`), **`mcts_extended`** is the strongest configuration for blitz and rapid play (`+20 Elo` over pure `mcts`), while `hybrid_mcts` (`RootProof=auto`) is best reserved for long time controls:
 ```ini
 SearchMode=mcts_extended
-InputFormat=auto          # set InputFormat=5 explicitly for canonical T82/BT3 .onnx nets
+InputFormat=auto          # set InputFormat=5 explicitly when loading canonical T82/BT3 .onnx nets directly
 Hash=256
 Threads=1                 # if using Threads>=2, set TreeReuse=off for multi-thread stability
 ```
+
+> [!IMPORTANT]
+> **Using `BT3` / `T82` / `BT2` / `BT4` Networks (`InputFormat`)**:
+> - If you load a **`.pb` or `.pb.gz`** file (e.g. `BT3-768x15x24h.pb.gz`), `InputFormat=auto` reads the format (`5`) **automatically** from the protobuf header.
+> - If you load a **`.onnx`** file directly (e.g. `BT3-768x15x24h.onnx`), `InputFormat=auto` defaults to **`1`** (classical), because `.onnx` files have no LC0 protobuf header. **You must set `InputFormat=5` explicitly** (check the startup log: `info string Loaded ONNX weights (..., InputFormat=5)`).
 
 ---
 
