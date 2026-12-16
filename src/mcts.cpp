@@ -736,12 +736,11 @@ MctsNode* pick_best_root_child(const MctsNode* root, const MctsConfig& cfg) {
         root->children.begin(), root->children.end(),
         [](const auto& c) { return is_proven_win(*c); });
 
-    // 1) Proven positive mate: adjusted Q decides among visited children.
-    //    Proven losses are skipped while at least one alternative exists.
+    // 1) Proven positive mate: only proven-win children compete.
     if (anyProvenWin) {
         MctsNode* best = nullptr;
         for (const auto& c : root->children) {
-            if (is_proven_loss(*c)) continue;
+            if (!is_proven_win(*c)) continue;
             if (!best) {
                 best = c.get();
                 continue;
@@ -761,9 +760,7 @@ MctsNode* pick_best_root_child(const MctsNode* root, const MctsConfig& cfg) {
             }
         }
 
-        // Defensive fallback: all children were proven losses.
-        if (!best) best = root->children.front().get();
-        return best;
+        if (best) return best;
     }
 
     // 2) LC0-pure: LCB with advisory proof evidence included in the centre.
@@ -1132,6 +1129,35 @@ Move MctsEngine::search(Position& rootPos,
         if (outStats) *outStats = stats_snapshot();
         if (inOutRoot) *inOutRoot = std::move(root);
         return Move::none();
+    }
+
+    // Immediate 1-ply mate check at root across all MCTS modes so won positions
+    // never delay mate-in-1 due to saturated +1.0 NN values or high non-mate priors.
+    for (const auto& c : root->children) {
+        if (!rootPos.gives_check(c->move)) continue;
+        StateInfo chkSt;
+        rootPos.do_move(c->move, chkSt);
+        MoveList replies;
+        generate_moves(rootPos, replies, LEGAL);
+        rootPos.undo_move(c->move);
+        if (replies.size == 0) {
+            c->isTerminal = true;
+            if (c->visits == 0) {
+                c->visits = 1;
+                c->totalValue = -1.0;
+                c->totalValueSq = 1.0;
+            }
+            c->proofQBonus = std::max(c->proofQBonus, 2.0f);
+            outNodes = root->visits
+                     + tacticalNodes.load(std::memory_order_relaxed)
+                     + proofNodes.load(std::memory_order_relaxed);
+            outScoreCp = value_to_cp(root_adjusted_score(*c));
+            outPv = { c->move };
+            Move mateMove = c->move;
+            if (outStats) *outStats = stats_snapshot();
+            if (inOutRoot) *inOutRoot = std::move(root);
+            return mateMove;
+        }
     }
 
     const int numThreads = std::max(1, cfg.threads);

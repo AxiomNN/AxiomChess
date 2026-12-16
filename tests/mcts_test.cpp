@@ -439,6 +439,31 @@ int main() {
         check("MCTS-Extended finds mate-in-1 and avoids stalemate (Qb5-b7#)", best.to_uci() == "b5b7");
     }
 
+    // 10. All MCTS modes find quiet promotion mate-in-1 immediately (e2e1q# or e2e1r#)
+    {
+        axiom::Position pos;
+        axiom::StateInfo st;
+        pos.set("2k4b/8/4p3/8/8/P2p2P1/1r2p3/K7 b - - 4 51", &st);
+        std::shared_ptr<axiom::INeuralBackend> backend = axiom::create_neural_backend("");
+        std::vector<axiom::Position> emptyHist;
+
+        for (axiom::SearchMode mode : { axiom::SearchMode::MCTS,
+                                        axiom::SearchMode::MCTS_EXTENDED,
+                                        axiom::SearchMode::HYBRID_MCTS }) {
+            axiom::MctsEngine mcts(backend);
+            axiom::MctsConfig cfg = axiom::make_mcts_config(mode);
+            cfg.nodeLimit = 50;
+            std::atomic<bool> stop{false};
+            uint64_t nodes = 0;
+            int scoreCp = 0;
+            std::vector<axiom::Move> pv;
+            axiom::Move best = mcts.search(pos, emptyHist, cfg, stop, nodes, scoreCp, pv);
+            const std::string uci = best.to_uci();
+            check("MCTS mode finds promotion mate-in-1 (e2e1q/e2e1r)",
+                  uci == "e2e1q" || uci == "e2e1r");
+        }
+    }
+
     std::cout << "\nMCTS tests passed: " << passed << "/" << total << '\n';
     return (passed == total) ? 0 : 1;
 }
